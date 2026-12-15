@@ -17,7 +17,7 @@ const (
 // oscFilter removes OSC sequences (ESC ] ... BEL or ESC \) that contain bytes
 // outside ASCII before they reach the emulator. The vt parser aborts such a
 // sequence at the first non-ASCII byte and prints the rest as text. Claude
-// Code sets the window title with a UTF-8 spinner glyph ("✳ ws/folder")
+// Code sets the window title with a UTF-8 spinner glyph ("✳ <session title>")
 // after every turn, so the title showed up on the prompt row and read as a
 // draft. ASCII OSC sequences pass through unchanged.
 //
