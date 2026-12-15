@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -692,8 +693,9 @@ func TestApproveHeldMessage(t *testing.T) {
 	}
 }
 
-// An image upload is saved under the running agent's runtime dir and its path
-// is returned; anything else is refused with a fixed text and leaves no file.
+// A file upload of any type is saved under the running agent's runtime dir
+// and its path is returned. An empty or too large body is refused with a
+// fixed text and leaves no file.
 func TestAttachmentRoute(t *testing.T) {
 	needPTY(t)
 	r := newRig(t, nil)
@@ -727,8 +729,7 @@ func TestAttachmentRoute(t *testing.T) {
 		name, body string
 		want       int
 	}{
-		{"svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, 415},
-		{"text", "hello", 415},
+		{"empty", "", 400},
 		{"too large", "\x89PNG\x0D\x0A\x1A\x0A" + strings.Repeat("\x00", int(attach.MaxFile)-7), 413},
 	} {
 		code, body := r.raw(t, "POST", "/api/agents/w/a/attachments", c.body)
@@ -738,6 +739,25 @@ func TestAttachmentRoute(t *testing.T) {
 	}
 	if es, _ := os.ReadDir(dir); len(es) != 1 {
 		t.Fatalf("attachments dir holds %d files, want 1", len(es))
+	}
+
+	// Any type, named by the query parameter, cleaned on the server.
+	for _, c := range []struct{ query, body, suffix string }{
+		{"?name=" + url.QueryEscape("Laporan Q3.pdf"), "%PDF-1.4\n" + strings.Repeat("x", 100), "-Laporan_Q3.pdf"},
+		{"?name=" + url.QueryEscape("../../x\x1b[201~.csv"), "a,b\n", "-x_201_.csv"},
+		{"", "plain text", "-file"},
+	} {
+		code, body := r.raw(t, "POST", "/api/agents/w/a/attachments"+c.query, c.body)
+		if code != 200 {
+			t.Fatalf("%q = %d %s", c.query, code, body)
+		}
+		p := decode[map[string]string](t, body)["path"]
+		if filepath.Dir(p) != dir || !strings.HasSuffix(p, c.suffix) || strings.ContainsAny(filepath.Base(p), "\x1b[~ /") {
+			t.Fatalf("%q: path %q, want suffix %q in %q", c.query, p, c.suffix, dir)
+		}
+		if got, err := os.ReadFile(p); err != nil || string(got) != c.body {
+			t.Fatalf("%q: saved bytes differ (%v)", c.query, err)
+		}
 	}
 }
 

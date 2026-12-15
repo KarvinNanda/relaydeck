@@ -324,8 +324,8 @@ func rowText(em *vt.SafeEmulator, y, w int) string {
 }
 
 // isRule reports whether row y is a horizontal rule across the screen.
-// relaydeck starts claude with --name ws/folder, and Claude Code prints that
-// name inside the top rule of the input box ("──── ws/folder ─"). So one
+// A named session (/rename, or --name on older relaydeck builds) has its name
+// inside the top rule of the input box ("──── ws/folder ─"). So one
 // label run is allowed between rule characters, as long as it holds no
 // box-drawing characters, the row starts and ends with the rule character and
 // spans at least ruleRatio of the width.

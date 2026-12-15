@@ -1,7 +1,9 @@
-// Package attach saves an image the user dropped or pasted in a panel, so the
-// agent's Claude Code can read it from a path. Only real images are kept: the
-// type comes from the content (http.DetectContentType), never from a header
-// or a name.
+// Package attach saves a file the user dropped or pasted in a panel, so the
+// agent's Claude Code can read it from a path. Any type is accepted. An image
+// gets its extension from its content (http.DetectContentType), never from a
+// header or a name, so Claude Code turns the path into [Image #N]. Other files
+// keep the user's file name, cleaned to a safe set of characters, after a
+// random prefix.
 package attach
 
 import (
@@ -14,19 +16,24 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	// MaxFile caps one image.
-	MaxFile int64 = 10 << 20
-	// MaxTotal caps all images in one attachments dir (one agent run).
+	// MaxFile caps one file. 32 MiB is also the PDF size limit of the Claude
+	// API, so a larger PDF could not be read whole anyway.
+	MaxFile int64 = 32 << 20
+	// MaxTotal caps all files in one attachments dir (one agent run).
 	MaxTotal int64 = 256 << 20
 )
 
 var (
-	ErrTooLarge = errors.New("image is larger than 10 MiB")
-	ErrNotImage = errors.New("only PNG, JPEG, GIF and WebP images can be attached")
+	ErrTooLarge = errors.New("file is larger than 32 MiB")
+	ErrEmpty    = errors.New("the file is empty")
 	ErrFull     = errors.New("attachment limit reached for this agent; restart it to clear")
 	// ErrUnsafeDir: the runtime dir or the attachments dir is a symlink or
 	// not a dir. An agent can write in its own runtime dir, so a link there
@@ -44,42 +51,134 @@ var (
 	inflight = map[string]map[string]bool{}
 )
 
-var exts = map[string]string{
+// imageExts maps the image types Claude Code reads to their extension.
+var imageExts = map[string]string{
 	"image/png":  ".png",
 	"image/jpeg": ".jpg",
 	"image/gif":  ".gif",
 	"image/webp": ".webp",
 }
 
-// Save writes one image from r into dir and returns its absolute path and
-// size. dir is <runtime root>/<agent id>/attachments. Every file operation
+// isImageExt reports whether ext (with its dot) names an image type that
+// Claude Code would try to read as an image.
+func isImageExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return true
+	}
+	return false
+}
+
+const (
+	maxStemRunes = 60 // the cleaned name before its extension
+	maxExtLen    = 17 // the dot and up to 16 letters or digits
+)
+
+// safeName cleans a file name chosen by the client. The result is pasted into
+// the terminal inside a bracketed paste, so it holds only letters, digits,
+// dot, dash and underscore: no path part, no control or format character (an
+// ESC [ 201 ~ would end the paste), no space or shell character. Runs of
+// other characters become one underscore. It never starts with a dot or a
+// dash and never ends with a dot. It returns the stem and the extension
+// (with its dot, or ""); the stem is "" when nothing usable is left.
+func safeName(name string) (stem, ext string) {
+	name = strings.ReplaceAll(name, `\`, "/")
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	var b strings.Builder
+	under := false
+	for _, r := range norm.NFC.String(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_' {
+			b.WriteRune(r)
+			under = r == '_'
+			continue
+		}
+		if !under {
+			b.WriteByte('_')
+			under = true
+		}
+	}
+	s := strings.TrimLeft(b.String(), "._-")
+	s = strings.TrimRight(s, ".")
+	if i := strings.LastIndexByte(s, '.'); i > 0 && len(s)-i <= maxExtLen && len(s)-i > 1 && isAlnum(s[i+1:]) {
+		stem, ext = s[:i], s[i:]
+	} else {
+		stem = s
+	}
+	if r := []rune(stem); len(r) > maxStemRunes {
+		stem = string(r[:maxStemRunes])
+	}
+	stem = strings.TrimRight(stem, ".")
+	if stem == "" {
+		ext = ""
+	}
+	return stem, ext
+}
+
+func isAlnum(s string) bool {
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// fileName picks the saved name (without the random prefix) from the cleaned
+// client name and the first bytes of the file.
+func fileName(name string, head []byte) string {
+	stem, ext := safeName(name)
+	if imgExt, ok := imageExts[http.DetectContentType(head)]; ok {
+		if !isImageExt(ext) {
+			stem += ext // "report.pdf" holding a PNG: "report.pdf.png"
+		}
+		if stem == "" {
+			stem = "image"
+		}
+		return stem + imgExt
+	}
+	if stem == "" {
+		return "file"
+	}
+	if isImageExt(ext) {
+		// The name says image, the bytes do not: Claude Code must not try to
+		// read it as one.
+		return stem + ext + ".bin"
+	}
+	return stem + ext
+}
+
+// Save writes one file from r into dir and returns its absolute path and
+// size. name is the file name the client gave; only a cleaned form of it is
+// used (see fileName), after a random prefix. dir is <runtime root>/<agent id>/attachments. Every file operation
 // goes through an os.Root opened on the runtime root (owned by the daemon), so
 // a symlink an agent plants or swaps in its runtime dir can never move the
 // write outside that root (os.Root refuses links that escape it). The agent's
 // runtime dir must exist: an agent that already exited has none, and Save
 // does not create it again. The file is 0600 with a random name, created with
 // O_EXCL. On any error no file is left behind.
-func Save(dir string, r io.Reader, maxFile, maxTotal int64) (string, int64, error) {
+func Save(dir string, r io.Reader, name string, maxFile, maxTotal int64) (string, int64, error) {
 	head := make([]byte, 512)
 	n, err := io.ReadFull(r, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		return "", 0, err
 	}
 	head = head[:n]
-	ext, ok := exts[http.DetectContentType(head)]
-	if n == 0 || !ok {
-		return "", 0, ErrNotImage
+	if n == 0 {
+		return "", 0, ErrEmpty
 	}
+	base := fileName(name, head)
 	sub, err := openDir(dir)
 	if err != nil {
 		return "", 0, err
 	}
 	defer sub.Close()
-	name, err := randomName()
+	prefix, err := randomName()
 	if err != nil {
 		return "", 0, err
 	}
-	name += ext
+	name = prefix + "-" + base
 	abs, err := filepath.Abs(filepath.Join(dir, name))
 	if err != nil {
 		return "", 0, err
@@ -160,7 +259,7 @@ func openPlainDir(r *os.Root, name string) (*os.Root, error) {
 }
 
 // write copies head and then at most maxFile bytes in total from r into a new
-// file name; one byte over the limit is read, so a too large image is seen.
+// file name; one byte over the limit is read, so a too large file is seen.
 func write(sub *os.Root, name string, head []byte, r io.Reader, maxFile int64) (int64, error) {
 	f, err := sub.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -198,7 +297,7 @@ func committedSize(r *os.Root, skip map[string]bool) (int64, error) {
 }
 
 func randomName() (string, error) {
-	b := make([]byte, 16)
+	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}

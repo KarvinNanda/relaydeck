@@ -58,8 +58,8 @@ func TestStateFromFixtures(t *testing.T) {
 		{"nudge-pasted-60", true, false, false, false, false},
 		{"busy-60", true, true, true, false, false},
 		{"trust-dialog-60", false, false, false, true, false},
-		// relaydeck starts claude with --name ws/folder, and Claude Code prints
-		// that name inside the top rule of the input box.
+		// A named session (/rename, or --name on older relaydeck builds) has
+		// its name inside the top rule of the input box.
 		{"prompt-empty-named-77", true, true, false, false, true},
 		{"prompt-draft-named-77", true, false, false, false, false},
 		// After a turn Claude Code sets the window title with a UTF-8 spinner

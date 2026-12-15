@@ -199,7 +199,11 @@ func TestStatusFor(t *testing.T) {
 		{Report{Event: "Notification", NotificationType: "permission_prompt"}, "attention", true},
 		{Report{Event: "Notification", NotificationType: "whatever"}, "attention", true},
 		{Report{Event: "Notification"}, "attention", true},
-		{Report{Event: "SessionEnd"}, "stopped", true},
+		// /clear and /resume end one session and start the next in the same
+		// process. "stopped" made the panel drop and reopen its terminal
+		// (and its replay garbled the screen); only the process exit means
+		// stopped.
+		{Report{Event: "SessionEnd"}, "starting", true},
 		{Report{Event: "Nope"}, "", false},
 	}
 	for _, tt := range tests {
