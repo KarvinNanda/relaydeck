@@ -145,7 +145,9 @@ func Build(in Input) (Command, error) {
 		"--settings", settingsPath,
 		"--append-system-prompt", systemPrompt(in.Workspace, in.Folder),
 		sessionFlag, sessionID,
-		"--name", in.Workspace.Name + "/" + in.Folder.Name,
+		// No --name: Claude Code stores it as the session's custom title, so
+		// every session of a folder showed as "ws/folder" in /resume and its
+		// own title was never made. The panel header already names the folder.
 	}
 	argv := append([]string{"claude"}, flags...)
 	if useCswap {

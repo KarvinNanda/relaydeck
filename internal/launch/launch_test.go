@@ -66,7 +66,6 @@ func TestBuildPlainClaude(t *testing.T) {
 		"--mcp-config":      filepath.Join(testRuntimeDir, "mcp.json"),
 		"--settings":        filepath.Join(testRuntimeDir, "settings.json"),
 		"--session-id":      testUUID,
-		"--name":            "ws/api",
 	}
 	for k, v := range want {
 		if got, ok := flag(c.Argv, k); !ok || got != v {
@@ -85,6 +84,29 @@ func TestBuildPlainClaude(t *testing.T) {
 	for _, k := range []string{filepath.Join(testRuntimeDir, "mcp.json"), filepath.Join(testRuntimeDir, "settings.json")} {
 		if len(c.Files[k]) == 0 {
 			t.Errorf("missing file %s", k)
+		}
+	}
+}
+
+// No --name, on a new session or a resume: Claude Code stores it as the
+// session's custom title, so every session of a folder showed as "ws/folder"
+// in /resume, its own title (ai-title) was never made, and a /rename was
+// overwritten on the next resume.
+func TestBuildNoSessionName(t *testing.T) {
+	for _, sid := range []string{"", testUUID2} {
+		in := base()
+		in.Folder.SessionID = sid
+		for _, goos := range []string{"linux", "windows"} {
+			in.GOOS = goos
+			c, err := Build(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range c.Argv {
+				if a == "--name" || a == "-n" || strings.HasPrefix(a, "--name=") {
+					t.Fatalf("session %q on %s: argv has %q: %q", sid, goos, a, c.Argv)
+				}
+			}
 		}
 	}
 }
