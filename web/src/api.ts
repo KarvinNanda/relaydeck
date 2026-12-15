@@ -43,18 +43,20 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 
 // errorText reads the server's {"error": "..."} body, or the short plain
 // text that the auth guard writes. It never returns raw JSON or HTML.
-// The daemon's limit for one image (attach.MaxFile in internal/attach) and
+// The daemon's limit for one file (attach.MaxFile in internal/attach) and
 // its 413 text. Keep both in step with the Go side.
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
-export const IMAGE_TOO_LARGE = 'image is larger than 10 MiB'
+export const MAX_ATTACH_BYTES = 32 * 1024 * 1024
+export const FILE_TOO_LARGE = 'file is larger than 32 MiB'
 
-// uploadAttachment sends a dropped or pasted image to the daemon, which saves
-// it for the folder's running agent and answers its path. The daemon checks
-// the type from the bytes, so the body goes as plain octets.
-export async function uploadAttachment(ws: string, folder: string, file: Blob): Promise<string> {
+// uploadAttachment sends a dropped or pasted file to the daemon, which saves
+// it for the folder's running agent and answers its path. The body goes as
+// plain octets; name goes in the query, and the daemon keeps only a cleaned
+// form of it (it also sniffs images from the bytes).
+export async function uploadAttachment(ws: string, folder: string, file: Blob, name = ''): Promise<string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' }
   if (token) headers.Authorization = `Bearer ${token}`
-  const path = `/api/agents/${encodeURIComponent(ws)}/${encodeURIComponent(folder)}/attachments`
+  let path = `/api/agents/${encodeURIComponent(ws)}/${encodeURIComponent(folder)}/attachments`
+  if (name) path += `?name=${encodeURIComponent(name)}`
   let res: Response
   try {
     res = await fetch(path, { method: 'POST', headers, body: file, cache: 'no-store' })

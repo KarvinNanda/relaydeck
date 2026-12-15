@@ -227,10 +227,15 @@ func (a *api) deliverNow(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// attachment saves a dropped or pasted image for the running agent and answers
-// its path; the panel then pastes the path into the terminal, and Claude Code
-// turns it into an [Image #N]. The body is the raw image, at most
-// attach.MaxFile bytes. The type is sniffed by attach.Save.
+// attachment saves a dropped or pasted file for the running agent and answers
+// its path; the panel then pastes the path into the terminal. Claude Code
+// turns an image path into an [Image #N] and reads other files with its tools.
+// The body is the raw file, at most attach.MaxFile bytes. The optional query
+// parameter "name" is the file name; attach.Save keeps only a cleaned form of
+// it, and sniffs images from the bytes.
+// maxFileName caps the "name" query parameter before it is cleaned.
+const maxFileName = 1024
+
 func (a *api) attachment(w http.ResponseWriter, r *http.Request) {
 	ws, name := r.PathValue("ws"), r.PathValue("name")
 	dir, err := a.d.AttachmentDir(ws, name)
@@ -240,14 +245,18 @@ func (a *api) attachment(w http.ResponseWriter, r *http.Request) {
 	}
 	// MaxBytesReader is a backstop only: attach.Save stops reading at
 	// MaxFile+1 bytes, so it reports ErrTooLarge before this limit is hit.
-	p, size, err := attach.Save(dir, http.MaxBytesReader(w, r.Body, attach.MaxFile+1), attach.MaxFile, attach.MaxTotal)
+	fileName := r.URL.Query().Get("name")
+	if len(fileName) > maxFileName {
+		fileName = fileName[:maxFileName] // attach.Save cleans and shortens it
+	}
+	p, size, err := attach.Save(dir, http.MaxBytesReader(w, r.Body, attach.MaxFile+1), fileName, attach.MaxFile, attach.MaxTotal)
 	switch {
 	case err == nil:
 	case errors.Is(err, attach.ErrTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, attach.ErrTooLarge.Error())
 		return
-	case errors.Is(err, attach.ErrNotImage):
-		writeError(w, http.StatusUnsupportedMediaType, attach.ErrNotImage.Error())
+	case errors.Is(err, attach.ErrEmpty):
+		writeError(w, http.StatusBadRequest, attach.ErrEmpty.Error())
 		return
 	case errors.Is(err, attach.ErrFull):
 		writeError(w, http.StatusConflict, attach.ErrFull.Error())
