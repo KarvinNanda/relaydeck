@@ -69,6 +69,43 @@ func TestHookEventsSetStatus(t *testing.T) {
 	}
 }
 
+// /clear and /resume inside the agent fire SessionEnd, then SessionStart, in
+// one live process. SessionEnd must not read as "stopped": the panel would
+// drop its terminal and reconnect, and the replay garbled the screen. A late
+// SessionEnd of the old session (hooks run as separate processes, so it can
+// land after the new SessionStart) is ignored.
+func TestSessionEndOfLiveProcess(t *testing.T) {
+	needPTY(t)
+	e := newEnv(t, nil)
+	if err := e.d.StartAgent("w", "a", "", false); err != nil {
+		t.Fatal(err)
+	}
+	id := e.agentID(t, "a")
+	a, _ := e.d.Agent("w", "a")
+	const sid1, sid2 = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	steps := []struct {
+		r    hook.Report
+		want agent.Status
+	}{
+		{hook.Report{Event: "SessionStart", SessionID: sid1}, agent.StatusIdle},
+		{hook.Report{Event: "SessionEnd", SessionID: sid1}, agent.StatusStarting},
+		{hook.Report{Event: "SessionStart", SessionID: sid2}, agent.StatusIdle},
+		// the late SessionEnd of sid1, after sid2 started
+		{hook.Report{Event: "SessionEnd", SessionID: sid1}, agent.StatusIdle},
+		// no id: cannot tell, so it counts
+		{hook.Report{Event: "SessionEnd"}, agent.StatusStarting},
+	}
+	for _, s := range steps {
+		e.d.onHook(id, s.r)
+		if got := a.Status(); got != s.want {
+			t.Fatalf("after %+v status = %s, want %s", s.r, got, s.want)
+		}
+		if got := e.d.statusName("w", "a"); got == "stopped" {
+			t.Fatalf("after %+v the folder reads stopped while its process runs", s.r)
+		}
+	}
+}
+
 // #41: a message read in a turn that never reached Stop is queued again when
 // the agent process exits. After the Stop hook it is final.
 func TestReadMessagesRequeuedWhenAgentExitsBeforeStop(t *testing.T) {
