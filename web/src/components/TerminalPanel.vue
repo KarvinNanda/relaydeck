@@ -357,6 +357,10 @@ async function attachFiles(files: File[], skipped = ''): Promise<void> {
         return
       }
       term.paste(p)
+      // A typed space, outside the bracketed paste: the next path or the
+      // user's words never run into this path. (An image path becomes an
+      // [Image #N] chip, so this only showed with other files.)
+      term.input(' ', true)
     } catch (e) {
       showAttach(e instanceof ApiError ? e.message : 'Something went wrong. Try again.')
       return

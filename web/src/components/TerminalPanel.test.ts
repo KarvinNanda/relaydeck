@@ -33,6 +33,7 @@ interface FakeTerm {
   selection: string
   clearSelection: ReturnType<typeof vi.fn>
   paste: ReturnType<typeof vi.fn>
+  input: ReturnType<typeof vi.fn>
 }
 
 vi.mock('@xterm/xterm', () => {
@@ -1373,6 +1374,19 @@ describe('TerminalPanel file drop and paste', () => {
     expect(uploadMock.mock.calls.map((c) => c[3])).toEqual(['Laporan Q3.pdf', 'data.xlsx', 'notes.txt', 'Makefile'])
     expect(term().paste).toHaveBeenCalledTimes(4)
     expect(w!.find('.p-alert').exists()).toBe(false)
+  })
+
+  // Found in the e2e run: two pasted paths ran together ("a.pdf/rt/b.xlsx").
+  // An image path becomes a chip, so this only showed with other files.
+  it('types a space after each pasted path, so paths never run together', async () => {
+    await mountPanel()
+    await replay()
+    const order: string[] = []
+    term().paste.mockImplementation((d: string) => order.push(`paste:${d}`))
+    term().input.mockImplementation((d: string) => order.push(`input:${d}`))
+    drag('drop', [new File(['%PDF'], 'a.pdf'), new File(['PK'], 'b.xlsx')])
+    await flushPromises()
+    expect(order).toEqual(['paste:/rt/attachments/1.png', 'input: ', 'paste:/rt/attachments/2.png', 'input: '])
   })
 
   it('skips a dropped folder, says so, and still uploads the files next to it', async () => {
