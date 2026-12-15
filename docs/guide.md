@@ -260,12 +260,13 @@ Ctrl+C with no text selected still interrupts the agent on every system. On Linu
 
 Shift+Enter or Ctrl+Enter starts a new line in the input box instead of sending the message, on every system. Alt+Enter (Option+Enter on macOS) does the same. Plain Enter sends.
 
-### Attach an image
+### Attach a file
 
-- Drag an image file onto a running panel and drop it, or paste a screenshot with your paste key. It shows up in the input box as `[Image #1]`, the same as in a terminal.
-- PNG, JPEG, GIF and WebP, at most 10 MiB each. Other files are refused with a short message.
-- When the clipboard holds text and an image at once (a copy from Word or a web page), the text is pasted.
-- relaydeck keeps the image in the agent's runtime folder and deletes it when the agent stops. Claude Code has read it by then.
+- Drag any file onto a running panel and drop it, or paste it with your paste key: an image, a screenshot, a PDF, a spreadsheet, a text file. relaydeck saves it and pastes its path into the input box. An image shows up as `[Image #1]`, the same as in a terminal. For any other file you see its path, and Claude Code reads it with its tools when you send the prompt (checked with a PDF in `auto` mode; in a stricter permission mode Claude Code may ask before it reads a file outside the folder).
+- At most 32 MiB per file. A folder cannot be attached; drop the files inside it.
+- When the clipboard holds text and an image at once (a copy from Word or a web page), the text is pasted. A file copied in Finder or Explorer is attached.
+- The saved name is your file name with only letters, digits, dots, dashes and underscores kept (other characters become `_`), after a random prefix, for example `3f9a0c1d2b4e5f60-Laporan_Q3.pdf`.
+- relaydeck keeps the file in the agent's runtime folder and deletes it when the agent stops. An image is read when it is pasted. Any other file is read only when Claude Code needs it, so ask about it before you stop the agent; after a stop, attach it again.
 
 ## 8. Stopping and restarting
 

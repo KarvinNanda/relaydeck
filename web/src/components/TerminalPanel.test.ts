@@ -1295,13 +1295,16 @@ describe('TerminalPanel newline keys', () => {
   })
 })
 
-describe('TerminalPanel image drop and paste', () => {
+describe('TerminalPanel file drop and paste', () => {
   const png = (name: string) => new File(['\x89PNG'], name, { type: 'image/png' })
 
   // jsdom has no DataTransfer or DragEvent: a plain event carries a stand-in.
-  function drag(type: string, files: File[] = [], types = ['Files']): Event {
+  function drag(type: string, files: File[] = [], types = ['Files'], dirs: string[] = []): Event {
     const ev = new Event(type, { bubbles: true, cancelable: true })
-    Object.defineProperty(ev, 'dataTransfer', { value: { types, files, dropEffect: 'none' } })
+    // Chrome lists a dropped folder in files too (a File of size 0); only the
+    // entry of its item says it is a directory.
+    const items = files.map((f) => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: dirs.includes(f.name) }) }))
+    Object.defineProperty(ev, 'dataTransfer', { value: { types, files, items, dropEffect: 'none' } })
     w!.find('.pane').element.dispatchEvent(ev)
     return ev
   }
@@ -1326,7 +1329,7 @@ describe('TerminalPanel image drop and paste', () => {
     await replay()
     expect(drag('dragenter').defaultPrevented).toBe(true)
     await flushPromises()
-    expect(w!.find('.drop-hint').text()).toBe('Drop image to attach')
+    expect(w!.find('.drop-hint').text()).toBe('Drop files to attach')
     drag('dragleave')
     await flushPromises()
     expect(w!.find('.drop-hint').exists()).toBe(false)
@@ -1349,50 +1352,80 @@ describe('TerminalPanel image drop and paste', () => {
     expect(drag('drop', [a, b]).defaultPrevented).toBe(true)
     await flushPromises()
     expect(uploadMock.mock.calls).toEqual([
-      ['game-lounge', 'fe-admin', a],
-      ['game-lounge', 'fe-admin', b],
+      ['game-lounge', 'fe-admin', a, 'a.png'],
+      ['game-lounge', 'fe-admin', b, 'b.png'],
     ])
     expect(term().paste.mock.calls).toEqual([['/rt/attachments/1.png'], ['/rt/attachments/2.png']])
     expect(w!.find('.drop-hint').exists()).toBe(false)
   })
 
-  it('refuses a dropped file that is not an image', async () => {
+  it('uploads any dropped file with its name: PDF, spreadsheet, text, no type', async () => {
     await mountPanel()
     await replay()
-    drag('drop', [new File(['hi'], 'notes.txt', { type: 'text/plain' })])
+    const fs = [
+      new File(['%PDF-1.4'], 'Laporan Q3.pdf', { type: 'application/pdf' }),
+      new File(['PK'], 'data.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      new File(['hi'], 'notes.txt', { type: 'text/plain' }),
+      new File(['x'], 'Makefile'),
+    ]
+    drag('drop', fs)
     await flushPromises()
-    expect(uploadMock).not.toHaveBeenCalled()
-    expect(w!.find('.p-alert').text()).toContain('Only images can be attached (PNG, JPEG, GIF, WebP).')
+    expect(uploadMock.mock.calls.map((c) => c[3])).toEqual(['Laporan Q3.pdf', 'data.xlsx', 'notes.txt', 'Makefile'])
+    expect(term().paste).toHaveBeenCalledTimes(4)
+    expect(w!.find('.p-alert').exists()).toBe(false)
   })
 
-  it('asks to start the agent when an image is dropped on a stopped panel', async () => {
+  it('skips a dropped folder, says so, and still uploads the files next to it', async () => {
+    await mountPanel()
+    await replay()
+    const dir = new File([], 'photos')
+    const doc = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })
+    drag('drop', [dir, doc], ['Files'], ['photos'])
+    await flushPromises()
+    expect(uploadMock.mock.calls.map((c) => c[3])).toEqual(['a.pdf'])
+    expect(w!.find('.p-alert').text()).toContain('Folders cannot be attached. Drop the files inside it.')
+  })
+
+  it('skips a file the browser cannot read (a folder it did not mark) and says so', async () => {
+    await mountPanel()
+    await replay()
+    const dir = new File([], 'photos')
+    Object.defineProperty(dir, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new Error('NotFoundError')) }) })
+    const doc = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })
+    drag('drop', [dir, doc])
+    await flushPromises()
+    expect(uploadMock.mock.calls.map((c) => c[3])).toEqual(['a.pdf'])
+    expect(w!.find('.p-alert').text()).toContain('"photos" could not be read. Folders cannot be attached.')
+  })
+
+  it('asks to start the agent when a file is dropped on a stopped panel', async () => {
     setFolder({ status: 'stopped' })
     await mountPanel()
     drag('drop', [png('a.png')])
     await flushPromises()
     expect(uploadMock).not.toHaveBeenCalled()
-    expect(w!.find('.p-alert').text()).toContain('Start the agent to attach images.')
+    expect(w!.find('.p-alert').text()).toContain('Start the agent to attach files.')
   })
 
   it('shows the upload error and pastes nothing', async () => {
-    uploadMock.mockRejectedValue(new ApiError(413, 'image is larger than 10 MiB'))
+    uploadMock.mockRejectedValue(new ApiError(413, 'file is larger than 32 MiB'))
     await mountPanel()
     await replay()
     drag('drop', [png('big.png')])
     await flushPromises()
-    expect(w!.find('.p-alert').text()).toContain('image is larger than 10 MiB')
+    expect(w!.find('.p-alert').text()).toContain('file is larger than 32 MiB')
     expect(term().paste).not.toHaveBeenCalled()
   })
 
-  it('refuses an image over 10 MiB before uploading (#71)', async () => {
+  it('refuses a file over 32 MiB before uploading (#71)', async () => {
     await mountPanel()
     await replay()
-    const big = png('big.png')
-    Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 })
+    const big = new File(['%PDF'], 'big.pdf', { type: 'application/pdf' })
+    Object.defineProperty(big, 'size', { value: 32 * 1024 * 1024 + 1 })
     const ok = png('ok.png')
     drag('drop', [big, ok])
     await flushPromises()
-    expect(w!.find('.p-alert').text()).toContain('image is larger than 10 MiB')
+    expect(w!.find('.p-alert').text()).toContain('file is larger than 32 MiB')
     expect(uploadMock.mock.calls.map((c) => (c[2] as File).name)).toEqual(['ok.png'])
   })
 
@@ -1420,7 +1453,7 @@ describe('TerminalPanel image drop and paste', () => {
     drag('drop', [png('a.png')])
     await flushPromises()
     expect(term().paste).not.toHaveBeenCalled()
-    expect(w!.find('.p-alert').text()).toContain('The terminal is reconnecting, so the image was not attached. Drop it again.')
+    expect(w!.find('.p-alert').text()).toContain('The terminal is reconnecting, so the file was not attached. Drop it again.')
   })
 
   it('uploads a pasted image when the clipboard has no text', async () => {
@@ -1437,6 +1470,29 @@ describe('TerminalPanel image drop and paste', () => {
     await mountPanel()
     await replay()
     const ev = paste([png('shot.png')], 'hi')
+    expect(ev.defaultPrevented).toBe(false)
+    await flushPromises()
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  // A file copied in Finder or Explorer comes with its name as text. Office
+  // and web copies never carry a non-image file, so a non-image file means
+  // the user copied a file.
+  it('uploads a pasted non-image file even when the clipboard also has its name as text', async () => {
+    await mountPanel()
+    await replay()
+    const doc = new File(['%PDF'], 'spec.pdf', { type: 'application/pdf' })
+    const ev = paste([doc], 'spec.pdf')
+    expect(ev.defaultPrevented).toBe(true)
+    await flushPromises()
+    expect(uploadMock.mock.calls).toEqual([['game-lounge', 'fe-admin', doc, 'spec.pdf']])
+    expect(term().paste).toHaveBeenCalledWith('/rt/attachments/1.png')
+  })
+
+  it('leaves a plain text paste to xterm', async () => {
+    await mountPanel()
+    await replay()
+    const ev = paste([], 'hello')
     expect(ev.defaultPrevented).toBe(false)
     await flushPromises()
     expect(uploadMock).not.toHaveBeenCalled()

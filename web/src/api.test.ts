@@ -155,11 +155,17 @@ describe('uploadAttachment', () => {
     expect(init?.body).toBe(file)
   })
 
+  it('sends the file name as an encoded query parameter', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { path: '/rt/a/attachments/x-Laporan_Q3.pdf' }))
+    await uploadAttachment('w', 'f', new Blob(['%PDF']), 'Laporan Q3 & co?.pdf')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/agents/w/f/attachments?name=Laporan%20Q3%20%26%20co%3F.pdf')
+  })
+
   it('turns an error answer into an ApiError with its text', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(415, { error: 'only PNG, JPEG, GIF and WebP images can be attached' }))
+    fetchMock.mockResolvedValue(jsonResponse(413, { error: 'file is larger than 32 MiB' }))
     const err = (await uploadAttachment('w', 'f', new Blob(['x'])).catch((e: unknown) => e)) as ApiError
     expect(err).toBeInstanceOf(ApiError)
-    expect(err.status).toBe(415)
-    expect(err.message).toBe('only PNG, JPEG, GIF and WebP images can be attached')
+    expect(err.status).toBe(413)
+    expect(err.message).toBe('file is larger than 32 MiB')
   })
 })

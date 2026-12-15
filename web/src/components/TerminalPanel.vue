@@ -26,7 +26,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { api, ApiError, IMAGE_TOO_LARGE, MAX_IMAGE_BYTES, openSocket, uploadAttachment } from '../api'
+import { api, ApiError, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
 import { store } from '../stores/state'
 import { panelStore } from '../stores/panels'
 import { acquireMessages } from '../stores/messages'
@@ -242,14 +242,15 @@ function focusMe(): void {
   if (!props.focused) panelStore.focusPanel(props.ws, props.folder)
 }
 
-// ---- image drop and paste ----
-// A browser gives the page the bytes of a dropped or pasted image, never a
-// path. The daemon saves the image for this agent and answers its path; the
-// panel pastes that path, and Claude Code turns it into [Image #N].
-const NEED_RUNNING = 'Start the agent to attach images.'
-const IMAGES_ONLY = 'Only images can be attached (PNG, JPEG, GIF, WebP).'
-const TOO_LARGE = IMAGE_TOO_LARGE
-const RECONNECTING = 'The terminal is reconnecting, so the image was not attached. Drop it again.'
+// ---- file drop and paste ----
+// A browser gives the page the bytes of a dropped or pasted file, never a
+// path. The daemon saves the file for this agent and answers its path; the
+// panel pastes that path. Claude Code turns an image path into [Image #N] and
+// reads any other file (PDF, spreadsheet, text) with its tools.
+const NEED_RUNNING = 'Start the agent to attach files.'
+const NO_FOLDERS = 'Folders cannot be attached. Drop the files inside it.'
+const TOO_LARGE = FILE_TOO_LARGE
+const RECONNECTING = 'The terminal is reconnecting, so the file was not attached. Drop it again.'
 const dropping = ref(false)
 let dragDepth = 0 // dragenter/dragleave also fire for every child element
 
@@ -277,20 +278,32 @@ function onDrop(ev: DragEvent): void {
   ev.preventDefault()
   dragDepth = 0
   dropping.value = false
-  void attachFiles(Array.from(ev.dataTransfer?.files ?? []))
+  const dt = ev.dataTransfer
+  const files = Array.from(dt?.files ?? [])
+  // A dropped folder is listed in files as well, as a File that cannot be
+  // read. Only its item's entry says it is a directory, and the entries can
+  // only be read during the drop event itself.
+  const items = Array.from(dt?.items ?? []).filter((it) => it.kind === 'file')
+  const isDir = (i: number) => items.length === files.length && !!items[i]?.webkitGetAsEntry?.()?.isDirectory
+  const keep = files.filter((_f, i) => !isDir(i))
+  void attachFiles(keep, keep.length < files.length ? NO_FOLDERS : '')
 }
 
-// Runs before xterm's own paste handler (capture phase). It takes the paste
-// only when the clipboard holds image files and no text: a copy from Office
-// or a web page carries both, and then the text is what the user wants.
+// Runs before xterm's own paste handler (capture phase). A copy from Office
+// or a web page carries text and a picture of it, and then the text is what
+// the user wants: images alone are taken only when there is no text. A file
+// copied in Finder or Explorer comes with its name as text, and Office and
+// web copies never carry a non-image file, so any non-image file is taken.
 function onPaste(ev: ClipboardEvent): void {
   const cd = ev.clipboardData
   if (!cd) return
-  const images = Array.from(cd.files ?? []).filter((f) => f.type.startsWith('image/'))
-  if (images.length === 0 || cd.getData('text/plain').trim() !== '') return
+  const files = Array.from(cd.files ?? [])
+  if (files.length === 0) return
+  const onlyImages = files.every((f) => f.type.startsWith('image/'))
+  if (onlyImages && cd.getData('text/plain').trim() !== '') return
   ev.preventDefault()
   ev.stopPropagation()
-  void attachFiles(images)
+  void attachFiles(files)
 }
 
 // The panel alert is shared with Stop. An attach message only replaces an
@@ -305,24 +318,39 @@ watch(alert, (v) => {
   if (v === '') attachAlert = false
 })
 
-// Uploads the images one by one, in order, and pastes each path. The first
+async function readable(f: File): Promise<boolean> {
+  try {
+    await f.slice(0, 1).arrayBuffer()
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Uploads the files one by one, in order, and pastes each path. The first
 // error stops the rest and shows in the panel alert. The size limit is
 // checked here too, so a large file never starts an upload that the daemon
-// would cut off mid-body (#71).
-async function attachFiles(files: File[]): Promise<void> {
-  if (files.length === 0) return
+// would cut off mid-body (#71). skipped is a message about files left out
+// before this point (a dropped folder).
+async function attachFiles(files: File[], skipped = ''): Promise<void> {
+  if (files.length === 0 && !skipped) return
   if (attachAlert) alert.value = ''
   if (!running.value) {
     showAttach(NEED_RUNNING)
     return
   }
-  const images = files.filter((f) => f.type.startsWith('image/'))
-  if (images.length < files.length) showAttach(IMAGES_ONLY)
-  const fit = images.filter((f) => f.size <= MAX_IMAGE_BYTES)
-  if (fit.length < images.length) showAttach(TOO_LARGE)
+  if (skipped) showAttach(skipped)
+  const fit = files.filter((f) => f.size <= MAX_ATTACH_BYTES)
+  if (fit.length < files.length) showAttach(TOO_LARGE)
   for (const f of fit) {
+    // A folder the drop did not mark (no entry) is a File that cannot be
+    // read; fetch would fail as if the daemon were down. Skip it instead.
+    if (!(await readable(f))) {
+      showAttach(`"${f.name}" could not be read. Folders cannot be attached.`)
+      continue
+    }
     try {
-      const p = await uploadAttachment(props.ws, props.folder, f)
+      const p = await uploadAttachment(props.ws, props.folder, f, f.name)
       // A reconnecting socket would drop the paste without a word.
       if (!term || !sock || sock.readyState !== OPEN || replaying) {
         showAttach(RECONNECTING)
@@ -865,7 +893,7 @@ onBeforeUnmount(() => {
       <div v-show="running" ref="host" class="term"></div>
       <div v-if="running && moreRight" class="term-fade" aria-hidden="true"></div>
       <div v-if="dropping" class="drop-hint" role="status">
-        <Icon name="image" />{{ running ? 'Drop image to attach' : NEED_RUNNING }}
+        <Icon name="clip" />{{ running ? 'Drop files to attach' : NEED_RUNNING }}
       </div>
       <div v-if="!running" class="stopped">
         <div class="big c-stop"><Icon name="stop" />Stopped</div>
@@ -1020,7 +1048,7 @@ onBeforeUnmount(() => {
   background: linear-gradient(to right, transparent, color-mix(in srgb, #000 55%, var(--term)));
 }
 
-/* image drop target over the terminal; it never takes pointer events, so the
+/* file drop target over the terminal; it never takes pointer events, so the
    drag enter and leave counting stays on the panel */
 .drop-hint {
   position: absolute; inset: var(--s-2); z-index: 4; pointer-events: none;
