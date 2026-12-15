@@ -40,6 +40,11 @@ type Agent struct {
 	cmd       *pty.Cmd
 	screen    *screen.Screen
 	ring      *ring
+	modes     modes // terminal modes in the output; guarded by mu, like ring
+
+	// sizeMu orders Resize and Repaint, so a Repaint never puts back a size
+	// that a Resize replaced while it ran.
+	sizeMu sync.Mutex
 
 	onUserEnter func(id string)
 	emit        func(Event)
@@ -163,6 +168,7 @@ func (a *Agent) publish(chunk []byte) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ring.Write(chunk)
+	a.modes.feed(chunk)
 	for s := range a.subs {
 		select {
 		case s.ch <- chunk:
@@ -390,19 +396,68 @@ func (a *Agent) ClearTypedIf(last time.Time) bool {
 
 // Resize resizes the PTY and the screen emulator.
 func (a *Agent) Resize(cols, rows uint16) error {
+	a.sizeMu.Lock()
+	defer a.sizeMu.Unlock()
 	// The screen goes first: the PTY resize sends SIGWINCH, Claude Code
 	// redraws at once, and that output must land on the new size.
 	a.screen.Resize(int(cols), int(rows))
 	return a.ptyResize(int(cols), int(rows))
 }
 
-// Subscribe returns the scrollback and a channel with later output. The
-// channel is closed when the agent stops, when cancel is called, or when the
-// subscriber is too slow.
+// repaintGap is how long Repaint keeps the PTY one row smaller. The program
+// must read the first size before the second change: Claude Code (like
+// Node) compares the size it reads on SIGWINCH with the last one and does
+// nothing when they match, so two quick changes could cancel out.
+const repaintGap = 150 * time.Millisecond
+
+// Repaint makes a full-screen program draw its whole screen again. A
+// terminal that attaches while the program is in the alt screen gets a clean
+// alt screen as its replay (see Subscribe), then this. The PTY goes one row
+// smaller and back, so the program gets SIGWINCH twice; Claude Code answers
+// a resize with a clear and a full redraw. The screen emulator keeps the real
+// size. Outside the alt screen it does nothing: the raw replay is shown there.
+func (a *Agent) Repaint() error {
+	a.mu.Lock()
+	alt, stopped := a.modes.alt(), a.stopped
+	a.mu.Unlock()
+	if !alt || stopped {
+		return nil
+	}
+	a.sizeMu.Lock()
+	defer a.sizeMu.Unlock()
+	cols, rows := a.screen.Size()
+	tmp := rows - 1
+	if tmp < 1 {
+		tmp = rows + 1
+	}
+	if err := a.ptyResize(cols, tmp); err != nil {
+		return err
+	}
+	time.Sleep(repaintGap)
+	return a.ptyResize(cols, rows)
+}
+
+// altReplay starts a terminal in a clean alt screen, cursor at the top.
+const altReplay = "\x1b[?1049h\x1b[H\x1b[2J"
+
+// Subscribe returns the replay for a new terminal and a channel with later
+// output. The channel is closed when the agent stops, when cancel is called,
+// or when the subscriber is too slow.
+//
+// Outside the alt screen the replay is the scrollback, then the terminal
+// modes the output set. In the alt screen it is a clean alt screen in those
+// modes, with no scrollback: Claude Code enters the alt screen once, at start,
+// and then draws only what changed, so a tail of its output rebuilds a broken
+// screen (rows missing or left over, modes lost). The caller then calls
+// Repaint, and the program draws the real screen.
 func (a *Agent) Subscribe() (replay []byte, out <-chan []byte, cancel func()) {
 	s := &subscriber{ch: make(chan []byte, subBuffer)}
 	a.mu.Lock()
-	replay = a.ring.Bytes()
+	if a.modes.alt() {
+		replay = append([]byte(altReplay), a.modes.restore()...)
+	} else {
+		replay = append(a.ring.Bytes(), a.modes.restore()...)
+	}
 	if a.stopped {
 		s.closed = true
 		close(s.ch)

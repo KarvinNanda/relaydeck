@@ -86,8 +86,8 @@ func write(ctx context.Context, c *websocket.Conn, typ websocket.MessageType, p 
 	return c.Write(ctx, typ, p)
 }
 
-// term streams one agent's terminal. The server sends the scrollback replay
-// as one binary frame, then live output as binary frames. The client sends
+// term streams one agent's terminal. The server sends the replay as one
+// binary frame (agent.Subscribe), then live output as binary frames. The client sends
 // JSON text frames: {"type":"input","data":string} or
 // {"type":"resize","cols":int,"rows":int}.
 //
@@ -122,6 +122,13 @@ func (a *api) term(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replayAt := time.Now()
+	// In the alt screen the replay is a clean screen: make the agent draw
+	// the real one (see agent.Subscribe). Its output comes after the replay.
+	go func() {
+		if err := ag.Repaint(); err != nil && !errors.Is(err, agent.ErrStopped) {
+			log.Warn("terminal repaint failed", "error", err.Error())
+		}
+	}()
 	go func() {
 		defer stop()
 		termInput(ctx, c, ag, replayAt, func() bool { return a.seats.newest(ag.ID(), seat) }, log)

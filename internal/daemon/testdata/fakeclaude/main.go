@@ -9,7 +9,10 @@
 //     "noprompt" clears the screen and leaves the box away (an overlay).
 //     "trust" draws the box plus the trust dialog text. "suggest" draws the box with the suggestion "run" in it. "busy" draws the box
 //     with "esc to interrupt" in the footer. "size" prints "SIZE:<cols>x<rows>"
-//     of its terminal on the top row.
+//     of its terminal on the top row. "alt" enters the alt screen, like
+//     Claude Code at start, and draws the box again.
+//   - On unix every SIGWINCH appends "COLSxROWS" to <FAKECLAUDE_DIR>/<id>.winch
+//     and draws the box again.
 //   - FAKECLAUDE_EXIT_AT_ONCE set: exit 1 right after writing the info file
 //     (a session that cannot be resumed, a crash on start).
 //
@@ -54,6 +57,7 @@ func main() {
 		os.Exit(1)
 	}
 	rawControlEcho()
+	watchWinch(dir, id)
 	draw()
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -81,6 +85,10 @@ func main() {
 			// Code replacing a suggestion when the user types.
 			draw()
 			fmt.Print("\x1b[38;3Hrun\x1b[38;3H")
+			continue
+		case "alt":
+			fmt.Print("\x1b[?1049h\x1b[?2004h")
+			draw()
 			continue
 		case "size":
 			draw()

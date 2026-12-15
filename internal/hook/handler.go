@@ -53,7 +53,11 @@ func StatusFor(r Report) (status string, ok bool) {
 		}
 		return "attention", true
 	case "SessionEnd":
-		return "stopped", true
+		// The process lives on after /clear and /resume (a SessionStart
+		// follows) and exits otherwise; the exit itself reports "stopped"
+		// (agent.waitLoop). "starting" keeps the panel's terminal open, and
+		// delivery treats it like a status in between (effectiveStatus).
+		return "starting", true
 	}
 	return "", false
 }

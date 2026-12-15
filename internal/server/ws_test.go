@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -281,6 +283,41 @@ func TestWSTermEchoAndResize(t *testing.T) {
 	if !strings.Contains(r.logs.String(), `"msg":"terminal attached"`) {
 		t.Fatalf("no attach log line: %s", r.logs.String())
 	}
+}
+
+// A terminal that attaches while the agent is in the alt screen gets a clean
+// alt screen (not a raw tail, which drew a broken screen after a reconnect),
+// and the agent is made to redraw: two SIGWINCHes, ending at its real size.
+func TestWSTermAltScreenReplayAndRepaint(t *testing.T) {
+	needPTY(t)
+	r := newRig(t, nil)
+	startAgent(t, r, "a")
+	a, _ := r.d.Agent("w", "a")
+	c := r.mustDial(t, "/ws/term/w/a")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := c.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	input(t, c, "alt\r")
+	waitFor(t, "alt typed", 5*time.Second, func() bool { return strings.Contains(r.lines(a.ID()), "alt\n") })
+	time.Sleep(200 * time.Millisecond) // the output reaches the agent's mode tracker
+	c.Close(websocket.StatusNormalClosure, "")
+
+	c2 := r.mustDial(t, "/ws/term/w/a")
+	_, replay, err := c2.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(replay), "\x1b[?1049h\x1b[H\x1b[2J") || strings.Contains(string(replay), "? for shortcuts") || !strings.Contains(string(replay), "\x1b[?2004h") {
+		t.Fatalf("alt replay = %q", replay)
+	}
+	winch := func() string {
+		b, _ := os.ReadFile(filepath.Join(r.out, a.ID()+".winch"))
+		return string(b)
+	}
+	waitFor(t, "repaint", 5*time.Second, func() bool { return strings.HasSuffix(winch(), "120x39\n120x40\n") })
+	readUntil(t, c2, "? for shortcuts") // the redraw reaches the new terminal
 }
 
 // Ruling 10: for 1 s after the replay, input frames that are only terminal

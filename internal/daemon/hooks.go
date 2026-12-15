@@ -17,6 +17,14 @@ func (d *Daemon) onHook(agentID string, r hook.Report) {
 	if !ok {
 		return
 	}
+	if r.Event == "SessionEnd" && r.SessionID != "" {
+		// Each hook is its own process, so after /clear or /resume the old
+		// session's SessionEnd can land after the new SessionStart. It says
+		// nothing about the session that runs now.
+		if _, f, err := d.folderSnapshot(t.WS, t.Folder); err == nil && f.SessionID != "" && f.SessionID != r.SessionID {
+			return
+		}
+	}
 	if r.Event == "Stop" || r.Event == "UserPromptSubmit" {
 		// The turn that read the messages ended, or the agent moved on to a
 		// new turn: the messages it read are final.
