@@ -1,28 +1,104 @@
 package agent
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestModesTrackDECPrivateModes(t *testing.T) {
+// xtermModel applies DEC private mode sequences the way xterm.js 6 does
+// (InputHandler setModePrivate/resetModePrivate): DECRST of any of 9, 1000,
+// 1002, 1003 turns mouse reporting off; DECSET of one picks that protocol;
+// DECSET 1006 or 1016 picks an encoding, DECRST of either goes back to the
+// default one; 1005 and 1015 are not supported.
+type xtermModel struct {
+	proto, enc int
+	on         map[int]bool
+	alt        bool
+}
+
+var modeSeqRe = regexp.MustCompile(`\x1b\[\?([0-9;]+)([hl])`)
+
+func (x *xtermModel) apply(s string) {
+	if x.on == nil {
+		x.on = map[int]bool{25: true}
+	}
+	for _, m := range modeSeqRe.FindAllStringSubmatch(s, -1) {
+		set := m[2] == "h"
+		for _, p := range strings.Split(m[1], ";") {
+			n, _ := strconv.Atoi(p)
+			switch n {
+			case 9, 1000, 1002, 1003:
+				if set {
+					x.proto = n
+				} else {
+					x.proto = 0
+				}
+			case 1006, 1016:
+				if set {
+					x.enc = n
+				} else {
+					x.enc = 0
+				}
+			case 47, 1047, 1049:
+				x.alt = set
+			case 1005, 1015:
+			default:
+				x.on[n] = set
+			}
+		}
+	}
+}
+
+func (x *xtermModel) state(tracked []int) string {
+	var b strings.Builder
+	b.WriteString("proto=" + strconv.Itoa(x.proto) + " enc=" + strconv.Itoa(x.enc))
+	for _, n := range tracked {
+		b.WriteString(" " + strconv.Itoa(n) + "=" + strconv.FormatBool(x.on[n]))
+	}
+	return b.String()
+}
+
+// What restore writes must put a fresh xterm in the same state as the whole
+// stream did.
+func TestModesRestoreMatchesXterm(t *testing.T) {
+	others := []int{1, 25, 1004, 2004}
+	for _, stream := range []string{
+		"\x1b[?1000;1006h", // mouse 1000 only: must stay on
+		"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h", // Claude Code
+		"\x1b[?1002h\x1b[?1000l",                       // any DECRST turns mouse off
+		"\x1b[?1003h\x1b[?1000h",                       // the last DECSET wins
+		"\x1b[?1006h\x1b[?1016h\x1b[?1016l",            // DECRST of either encoding: default
+		"\x1b[?1016h",
+		"\x1b[?1005h\x1b[?1015h", // unsupported encodings change nothing
+		"\x1b[?2004h\x1b[?25l\x1b[?1h\x1b[?1004h",
+		"\x1b[?2004h\x1b[?2004l",
+		"",
+	} {
+		var want, got xtermModel
+		want.apply(stream)
+		var m modes
+		m.feed([]byte(stream))
+		got.apply(string(m.restore()))
+		if w, g := want.state(others), got.state(others); w != g {
+			t.Errorf("stream %q: restore %q gives %s, want %s", stream, m.restore(), g, w)
+		}
+	}
+}
+
+func TestModesAltScreen(t *testing.T) {
 	var m modes
-	m.feed([]byte("\x1b[?1049h\x1b[?1000;1006h\x1b[?2004h\x1b[?25l"))
+	m.feed([]byte("\x1b[?1049h"))
 	if !m.alt() {
 		t.Fatal("alt screen not seen")
 	}
-	got := string(m.restore())
-	for _, want := range []string{"\x1b[?1000h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[?25l", "\x1b[?1002l", "\x1b[?1004l", "\x1b[?1l"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("restore %q lacks %q", got, want)
-		}
+	if strings.Contains(string(m.restore()), "1049") {
+		t.Errorf("restore %q must not switch screens; Subscribe does that", m.restore())
 	}
-	if strings.Contains(got, "1049") {
-		t.Errorf("restore %q must not switch screens; Subscribe does that", got)
-	}
-	m.feed([]byte("\x1b[?1049l\x1b[?1000l"))
-	if m.alt() || strings.Contains(string(m.restore()), "\x1b[?1000h") {
-		t.Fatalf("reset not seen: alt=%v %q", m.alt(), m.restore())
+	m.feed([]byte("\x1b[?1049l"))
+	if m.alt() {
+		t.Fatal("leaving the alt screen not seen")
 	}
 }
 
@@ -52,9 +128,11 @@ func TestModesAltScreenVariantsAndReset(t *testing.T) {
 		}
 	}
 	var m modes
-	m.feed([]byte("\x1b[?2004h\x1b[?25l\x1bc"))
-	if got := string(m.restore()); !strings.Contains(got, "\x1b[?2004l") || !strings.Contains(got, "\x1b[?25h") {
-		t.Fatalf("RIS did not reset modes: %q", got)
+	m.feed([]byte("\x1b[?2004h\x1b[?25l\x1b[?1000h\x1bc"))
+	var x xtermModel
+	x.apply(string(m.restore()))
+	if x.on[2004] || !x.on[25] || x.proto != 0 {
+		t.Fatalf("RIS did not reset modes: restore %q", m.restore())
 	}
 }
 

@@ -301,7 +301,11 @@ func TestWSTermAltScreenReplayAndRepaint(t *testing.T) {
 	}
 	input(t, c, "alt\r")
 	waitFor(t, "alt typed", 5*time.Second, func() bool { return strings.Contains(r.lines(a.ID()), "alt\n") })
-	time.Sleep(200 * time.Millisecond) // the output reaches the agent's mode tracker
+	waitFor(t, "alt screen seen", 5*time.Second, func() bool { // the output reaches the mode tracker
+		replay, _, stop := a.Subscribe()
+		stop()
+		return strings.HasPrefix(string(replay), "\x1b[?1049h")
+	})
 	c.Close(websocket.StatusNormalClosure, "")
 
 	c2 := r.mustDial(t, "/ws/term/w/a")

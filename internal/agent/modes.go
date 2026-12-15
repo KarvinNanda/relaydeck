@@ -6,21 +6,16 @@ import "strconv"
 // still open. A real mode sequence is a few bytes long.
 const maxModeCarry = 64
 
-// trackedModes are the DEC private modes a terminal that attaches late must
-// be put in, in the order restore writes them. Alt screen (47, 1047, 1049) is
-// tracked apart. xterm.js 6 has no kitty keyboard or color scheme reports, so
-// those are not tracked; Claude Code sends its keyboard modes again on every
-// resize anyway.
+// trackedModes are the independent DEC private modes a terminal that
+// attaches late must be put in, in the order restore writes them. Mouse
+// reporting and its encoding are tracked apart (see modes), and so is the
+// alt screen (47, 1047, 1049). xterm.js 6 has no kitty keyboard or color
+// scheme reports, so those are not tracked; Claude Code sends its keyboard
+// modes again on every resize anyway.
 var trackedModes = []int{
 	1,    // application cursor keys
 	25,   // cursor visible
-	1000, // mouse: press and release
-	1002, // mouse: drag
-	1003, // mouse: any motion
 	1004, // focus in and out reports
-	1005, // mouse: UTF-8 coordinates
-	1006, // mouse: SGR coordinates
-	1015, // mouse: urxvt coordinates
 	2004, // bracketed paste
 }
 
@@ -32,8 +27,16 @@ var modeDefaults = map[int]bool{25: true}
 // trusted for them: Claude Code enters the alt screen and turns on bracketed
 // paste once, at start, and a 1 MiB tail loses those sequences. Not safe for
 // concurrent use; Agent.publish calls feed under a.mu.
+//
+// Mouse reporting follows xterm.js 6 (InputHandler): one protocol is active,
+// picked by the last DECSET of 9, 1000, 1002 or 1003, and a DECRST of any of
+// them turns reporting off. One encoding is active: DECSET 1006 or 1016 picks
+// it, a DECRST of either goes back to the default. 1005 and 1015 are not
+// supported there, so they are ignored here.
 type modes struct {
 	on    map[int]bool
+	proto int // active mouse protocol (9, 1000, 1002, 1003), 0 for none
+	enc   int // active mouse encoding (1006, 1016), 0 for the default
 	inAlt bool
 	carry []byte // an ESC sequence still open at the end of the last write
 }
@@ -42,12 +45,23 @@ func (m *modes) set(n int, v bool) {
 	switch n {
 	case 47, 1047, 1049:
 		m.inAlt = v
-		return
+	case 9, 1000, 1002, 1003:
+		m.proto = 0
+		if v {
+			m.proto = n
+		}
+	case 1006, 1016:
+		m.enc = 0
+		if v {
+			m.enc = n
+		}
+	case 1005, 1015:
+	default:
+		if m.on == nil {
+			m.on = map[int]bool{}
+		}
+		m.on[n] = v
 	}
-	if m.on == nil {
-		m.on = map[int]bool{}
-	}
-	m.on[n] = v
 }
 
 func (m *modes) get(n int) bool {
@@ -59,6 +73,7 @@ func (m *modes) get(n int) bool {
 
 func (m *modes) reset() {
 	m.on = nil
+	m.proto, m.enc = 0, 0
 	m.inAlt = false
 }
 
@@ -139,14 +154,25 @@ func splitParams(b []byte) []string {
 // modes, each one set or reset explicitly. It never switches screens.
 func (m *modes) restore() []byte {
 	var b []byte
-	for _, n := range trackedModes {
+	mode := func(n int, on bool) {
 		b = append(b, "\x1b[?"...)
 		b = strconv.AppendInt(b, int64(n), 10)
-		if m.get(n) {
+		if on {
 			b = append(b, 'h')
 		} else {
 			b = append(b, 'l')
 		}
+	}
+	for _, n := range trackedModes {
+		mode(n, m.get(n))
+	}
+	mode(1000, false) // mouse reporting off, then the active protocol
+	if m.proto != 0 {
+		mode(m.proto, true)
+	}
+	mode(1006, false) // default encoding, then the active one
+	if m.enc != 0 {
+		mode(m.enc, true)
 	}
 	return b
 }

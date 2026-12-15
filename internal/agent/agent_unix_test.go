@@ -40,9 +40,11 @@ func TestForcedStopKillsProcessGroup(t *testing.T) {
 	t.Fatal("grandchild survived a forced Stop")
 }
 
-// Outside the alt screen the replay is the raw scrollback, then the modes
-// the output set, so a late terminal gets bracketed paste and mouse right.
-func TestReplayOutsideAltScreenIsRawPlusModes(t *testing.T) {
+// Outside the alt screen the replay is the modes the output set, then the
+// raw scrollback. The modes go first: the scrollback can end inside an escape
+// sequence, and live output continues it; an ESC written after it would cut
+// the sequence and its rest would print as text.
+func TestReplayOutsideAltScreenIsModesThenRaw(t *testing.T) {
 	m := newMgr(t, nil)
 	a := start(t, m, "a")
 	r, o, c := a.Subscribe()
@@ -52,10 +54,39 @@ func TestReplayOutsideAltScreenIsRawPlusModes(t *testing.T) {
 	replay, out, c2 := a.Subscribe()
 	collect(t, replay, out, "ECHO:")
 	c2()
+	a.mu.Lock()
+	ring := a.ring.Bytes()
+	a.mu.Unlock()
 	replay, _, c3 := a.Subscribe()
 	defer c3()
-	if !bytes.Contains(replay, []byte("READY")) || !bytes.HasSuffix(replay, []byte("\x1b[?2004h")) {
-		t.Fatalf("replay = %q, want the scrollback and then the modes ending in ?2004h", replay)
+	if !bytes.HasSuffix(replay, ring) || !bytes.HasPrefix(replay, []byte("\x1b[?1")) || !bytes.Contains(replay[:len(replay)-len(ring)], []byte("\x1b[?2004h")) {
+		t.Fatalf("replay = %q, want the modes (with ?2004h) and then the scrollback %q", replay, ring)
+	}
+}
+
+// A stopped agent's last screen stays readable: the alt branch needs a live
+// program to repaint, so a stopped agent gets the raw scrollback.
+func TestReplayOfStoppedAgentInAltScreenIsRaw(t *testing.T) {
+	m := newMgr(t, nil)
+	a := start(t, m, "a")
+	r, o, c := a.Subscribe()
+	acc := collect(t, r, o, "READY")
+	a.Inject([]byte("alt\r"))
+	collect(t, acc, o, "ECHO:alt")
+	c()
+	a.Inject([]byte("quit\r"))
+	select {
+	case <-a.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not exit")
+	}
+	replay, _, c2 := a.Subscribe()
+	defer c2()
+	if bytes.HasPrefix(replay, []byte(altReplay)) || !bytes.Contains(replay, []byte("READY")) {
+		t.Fatalf("stopped agent replay = %q, want the raw scrollback", replay)
+	}
+	if err := a.Repaint(); err != nil {
+		t.Fatalf("Repaint on a stopped agent: %v", err)
 	}
 }
 
@@ -102,6 +133,29 @@ func TestReplayInAltScreenAndRepaint(t *testing.T) {
 	}
 }
 
+// A program that reads the size late (a busy Node event loop) must still see
+// the step: Repaint waits for its redraw before it puts the size back.
+// With a fixed gap both reads would return the final size and nothing would
+// be drawn again.
+func TestRepaintWaitsForTheProgramToReadTheStep(t *testing.T) {
+	m := newMgr(t, nil)
+	a := start(t, m, "a")
+	replay, out, cancel := a.Subscribe()
+	defer cancel()
+	acc := collect(t, replay, out, "READY")
+	a.Inject([]byte("alt\r"))
+	acc = collect(t, acc, out, "ECHO:alt")
+	a.Inject([]byte("slow\r"))
+	collect(t, acc, out, "ECHO:slow")
+	if err := a.Repaint(); err != nil {
+		t.Fatal(err)
+	}
+	got := collect(t, nil, out, "SIZE:120x40")
+	if !bytes.Contains(got, []byte("SIZE:120x39")) {
+		t.Fatalf("repaint output %q, want SIZE:120x39 before SIZE:120x40", got)
+	}
+}
+
 // A resize from the browser while Repaint runs must win: Repaint must not put
 // the old size back after it.
 func TestRepaintDoesNotUndoAConcurrentResize(t *testing.T) {
@@ -112,17 +166,25 @@ func TestRepaintDoesNotUndoAConcurrentResize(t *testing.T) {
 	acc := collect(t, replay, out, "READY")
 	a.Inject([]byte("alt\r"))
 	acc = collect(t, acc, out, "ECHO:alt")
+	// A slow program keeps Repaint waiting about 400 ms for the redraw, so
+	// the Resize below surely lands while Repaint runs.
+	a.Inject([]byte("slow\r"))
+	collect(t, acc, out, "ECHO:slow")
 	done := make(chan error, 1)
 	go func() { done <- a.Repaint() }()
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	t0 := time.Now()
 	if err := a.Resize(100, 30); err != nil {
 		t.Fatal(err)
+	}
+	if waited := time.Since(t0); waited < 150*time.Millisecond {
+		t.Fatalf("Resize returned after %v: it did not wait for Repaint, so the test proves nothing", waited)
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	got := collect(t, nil, out, "SIZE:100x30")
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(600 * time.Millisecond) // a late SIGWINCH would show up here
 	got = append(got, drain(out)...)
 	if i := bytes.LastIndex(got, []byte("SIZE:")); !bytes.HasPrefix(got[i:], []byte("SIZE:100x30")) {
 		t.Fatalf("last size in %q is not 100x30", got)
