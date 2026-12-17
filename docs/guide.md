@@ -193,6 +193,15 @@ Open up to 4 panels. The **Layout** buttons in the top bar (icons for 1, 2, 3 or
 
 The **A−** and **A+** buttons in the top bar make the terminal text smaller or bigger (10 to 16 px, default 12) in every panel. A smaller size shows more rows and columns. The browser remembers the size.
 
+### See progress from another tab
+
+While you work in another browser tab, the relaydeck tab shows what your agents do, over every workspace:
+
+- The title reads like `1 needs you · 2 done · 3 busy · relaydeck`. **needs you** is an agent waiting for you (a permission question). **done** is an agent that finished while you were in another tab. **busy** is an agent still working. A part with zero is left out, and the title is just `relaydeck` when nothing runs.
+- The icon gets a dot: amber when an agent needs you, green when one is done. Busy alone has no dot.
+- **done** clears when you come back to the relaydeck tab. It counts only what finished while this tab was in the background, so an agent that finished before you opened the page is not done.
+- While the connection to the daemon is lost the title reads `disconnected · relaydeck`, because the counts would be old.
+
 ## 6. Making agents talk to each other
 
 Each agent already knows its workspace, the names of the other folders, and the tools `list_folders`, `notify` and `read_messages`. You talk to it in plain words.
