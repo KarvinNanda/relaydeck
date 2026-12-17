@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import { createTabTracker, faviconHref, tabTitle } from './tabstatus'
+import type { AgentStatus, FolderState, State } from './types'
+
+function folder(name: string, status: AgentStatus): FolderState {
+  return { name, path: `/p/${name}`, permission_mode: 'auto', status, on_default_login: true, pending: 0, awaiting_approval: 0 }
+}
+
+// state builds a State from { workspace: { folder: status } }.
+function state(spec: Record<string, Record<string, AgentStatus>>): State {
+  return {
+    platform: 'darwin',
+    account: { cswap: false, known: false, default: '' },
+    workspaces: Object.entries(spec).map(([name, folders]) => ({
+      name,
+      folders: Object.entries(folders).map(([f, s]) => folder(f, s)),
+    })),
+  }
+}
+
+describe('tabTitle', () => {
+  it('is just the name when nothing runs', () => {
+    expect(tabTitle({ needs: 0, done: 0, busy: 0 })).toBe('relaydeck')
+  })
+  it('leaves out the parts that are zero', () => {
+    expect(tabTitle({ needs: 0, done: 0, busy: 3 })).toBe('3 busy · relaydeck')
+    expect(tabTitle({ needs: 0, done: 1, busy: 0 })).toBe('1 done · relaydeck')
+    expect(tabTitle({ needs: 2, done: 0, busy: 0 })).toBe('2 needs you · relaydeck')
+  })
+  it('puts what needs the user first: needs you, done, busy', () => {
+    expect(tabTitle({ needs: 1, done: 2, busy: 3 })).toBe('1 needs you · 2 done · 3 busy · relaydeck')
+  })
+  it('says so when the daemon is not connected', () => {
+    expect(tabTitle('disconnected')).toBe('disconnected · relaydeck')
+  })
+})
+
+describe('faviconHref', () => {
+  it('is the plain icon file without anything to look at', () => {
+    expect(faviconHref({ needs: 0, done: 0, busy: 0 })).toBe('/favicon.svg')
+    expect(faviconHref({ needs: 0, done: 0, busy: 4 })).toBe('/favicon.svg')
+    expect(faviconHref('disconnected')).toBe('/favicon.svg')
+  })
+  it('has an amber dot when an agent needs the user, even with done ones', () => {
+    const href = decodeURIComponent(faviconHref({ needs: 1, done: 2, busy: 0 }))
+    expect(href.startsWith('data:image/svg+xml,')).toBe(true)
+    expect(href).toContain('#FBBF24')
+    expect(href).not.toContain('<circle cx="19" cy="19" r="3.6" fill="#22C55E"')
+  })
+  it('has a green dot when agents are only done', () => {
+    const href = decodeURIComponent(faviconHref({ needs: 0, done: 1, busy: 2 }))
+    expect(href).toContain('<circle cx="19" cy="19" r="3.6" fill="#22C55E"')
+    expect(href).not.toContain('#FBBF24')
+  })
+})
+
+describe('createTabTracker', () => {
+  it('counts busy and needs you over every workspace', () => {
+    const t = createTabTracker()
+    const c = t.update(state({ a: { x: 'busy', y: 'attention', z: 'idle' }, b: { x: 'busy', w: 'starting', v: 'stopped' } }), false)
+    expect(c).toEqual({ needs: 1, done: 0, busy: 2 })
+  })
+  it('does not mark done while the page is visible', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), false)
+    expect(t.update(state({ a: { x: 'idle' } }), false).done).toBe(0)
+  })
+  it('marks done when a busy agent goes idle while hidden', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    expect(t.update(state({ a: { x: 'idle' } }), true)).toEqual({ needs: 0, done: 1, busy: 0 })
+  })
+  it('marks done when the agent passes through starting on its way to idle', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    t.update(state({ a: { x: 'starting' } }), true)
+    expect(t.update(state({ a: { x: 'idle' } }), true).done).toBe(1)
+  })
+  it('marks done for an agent that was already busy when the page was hidden', () => {
+    const t = createTabTracker()
+    const s = state({ a: { x: 'busy' } })
+    t.update(s, false)
+    t.update(s, true) // the page goes to the background
+    expect(t.update(state({ a: { x: 'idle' } }), true).done).toBe(1)
+  })
+  it('clears done when the page is visible again', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    const idle = state({ a: { x: 'idle' } })
+    t.update(idle, true)
+    expect(t.update(idle, false).done).toBe(0)
+    expect(t.update(idle, true).done).toBe(0)
+  })
+  it('drops a done agent whose folder was removed', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy', y: 'idle' } }), true)
+    t.update(state({ a: { x: 'idle', y: 'idle' } }), true)
+    expect(t.update(state({ a: { y: 'idle' } }), true).done).toBe(0)
+  })
+  it('counts a done agent that now needs the user once, as needs you', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    t.update(state({ a: { x: 'idle' } }), true)
+    expect(t.update(state({ a: { x: 'attention' } }), true)).toEqual({ needs: 1, done: 0, busy: 0 })
+  })
+  it('never counts a stopped agent as done', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    expect(t.update(state({ a: { x: 'stopped' } }), true).done).toBe(0)
+  })
+  it('keeps the same folder name in two workspaces apart', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' }, b: { x: 'idle' } }), true)
+    expect(t.update(state({ a: { x: 'idle' }, b: { x: 'idle' } }), true).done).toBe(1)
+  })
+})
