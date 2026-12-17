@@ -12,7 +12,7 @@ import Sidebar from './components/Sidebar.vue'
 import PanelGrid from './components/PanelGrid.vue'
 import NotifyView from './components/NotifyView.vue'
 import FontSize from './components/FontSize.vue'
-import { startTabStatus } from './tabstatus'
+import { startTabStatus, tabSourceOf } from './tabstatus'
 
 const host = window.location.host
 
@@ -117,7 +117,7 @@ let stopTabStatus: (() => void) | undefined
 onMounted(() => {
   window.addEventListener('dragover', blockFileDrop)
   window.addEventListener('drop', blockFileDrop)
-  stopTabStatus = startTabStatus({ data: () => store.state.data, connected: () => store.state.connection === 'connected' })
+  stopTabStatus = startTabStatus(tabSourceOf(store))
 })
 onBeforeUnmount(() => {
   window.removeEventListener('dragover', blockFileDrop)

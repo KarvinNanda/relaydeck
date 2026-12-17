@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { nextTick, reactive } from 'vue'
-import { createTabTracker, faviconHref, startTabStatus, tabTitle } from './tabstatus'
+import { createTabTracker, faviconHref, startTabStatus, tabSourceOf, tabTitle } from './tabstatus'
 import type { AgentStatus, FolderState, State } from './types'
 
 function folder(name: string, status: AgentStatus): FolderState {
@@ -109,6 +109,19 @@ describe('createTabTracker', () => {
     t.update(state({ a: { x: 'busy' } }), true)
     expect(t.update(state({ a: { x: 'stopped' } }), true).done).toBe(0)
   })
+  it('forgets a stopped agent, so a restart that ends idle is not done', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    t.update(state({ a: { x: 'stopped' } }), true)
+    t.update(state({ a: { x: 'starting' } }), true)
+    expect(t.update(state({ a: { x: 'idle' } }), true).done).toBe(0)
+  })
+  it('forgets a removed folder, so the same name added again is not done', () => {
+    const t = createTabTracker()
+    t.update(state({ a: { x: 'busy' } }), true)
+    t.update(state({ a: {} }), true)
+    expect(t.update(state({ a: { x: 'idle' } }), true).done).toBe(0)
+  })
   it('keeps the same folder name in two workspaces apart', () => {
     const t = createTabTracker()
     t.update(state({ a: { x: 'busy' }, b: { x: 'idle' } }), true)
@@ -165,6 +178,22 @@ describe('startTabStatus', () => {
     stop()
   })
 
+  it('still follows visibility while disconnected, so done is not shown again after a reconnect', async () => {
+    const { src, stop, setVisibility } = setup(state({ a: { x: 'busy' } }))
+    setVisibility('hidden')
+    src.data = state({ a: { x: 'idle' } })
+    await nextTick()
+    expect(document.title).toBe('1 done · relaydeck')
+    src.connected = false
+    await nextTick()
+    setVisibility('visible') // the user looks at the tab while it is disconnected
+    setVisibility('hidden')
+    src.connected = true
+    await nextTick()
+    expect(document.title).toBe('relaydeck')
+    stop()
+  })
+
   it('keeps the plain name before the first state arrives', () => {
     const { stop } = setup(null, false)
     expect(document.title).toBe('relaydeck')
@@ -180,3 +209,14 @@ describe('startTabStatus', () => {
     expect(document.title).toBe('1 busy · relaydeck')
   })
 })
+
+describe('tabSourceOf', () => {
+  it('reads a refused token as not connected, so the title does not keep old counts', () => {
+    const s = reactive({ connection: 'connected' as const, unauthorized: false, data: null })
+    const src = tabSourceOf({ state: s })
+    expect(src.connected()).toBe(true)
+    s.unauthorized = true
+    expect(src.connected()).toBe(false)
+  })
+})
+

@@ -53,26 +53,26 @@ export function faviconHref(c: TabCounts | 'disconnected'): string {
 // createTabTracker keeps the agents seen busy while the page was hidden.
 // Seeing busy once is enough: an agent can pass through "starting" on its
 // way to idle (/clear fires SessionEnd), and that must still count as done.
+// A stopped agent is forgotten (a restart that ends idle did not finish its
+// work), and so is a removed folder (the same name added again is new).
 export function createTabTracker() {
-  const ranHidden = new Set<string>()
+  let ranHidden = new Set<string>()
   return {
     update(data: State, hidden: boolean): TabCounts {
-      if (!hidden) ranHidden.clear()
+      const next = new Set<string>()
       const c: TabCounts = { needs: 0, done: 0, busy: 0 }
       for (const ws of data.workspaces) {
         for (const f of ws.folders) {
           // A NUL cannot be in a workspace or folder name, so keys never clash.
           const key = `${ws.name}\u0000${f.name}`
-          if (f.status === 'busy') {
-            c.busy++
-            if (hidden) ranHidden.add(key)
-          } else if (f.status === 'attention') {
-            c.needs++
-          } else if (f.status === 'idle' && ranHidden.has(key)) {
-            c.done++
-          }
+          const ran = hidden && (ranHidden.has(key) || f.status === 'busy')
+          if (ran && f.status !== 'stopped') next.add(key)
+          if (f.status === 'busy') c.busy++
+          else if (f.status === 'attention') c.needs++
+          else if (f.status === 'idle' && ran) c.done++
         }
       }
+      ranHidden = next
       return c
     },
   }
@@ -83,6 +83,16 @@ export interface TabSource {
   connected(): boolean
 }
 
+// tabSourceOf reads the app store. A refused token stops the store without
+// touching its connection, so it counts as not connected here: the counts
+// would never change again.
+export function tabSourceOf(store: { state: { data: State | null; connection: string; unauthorized: boolean } }): TabSource {
+  return {
+    data: () => store.state.data,
+    connected: () => store.state.connection === 'connected' && !store.state.unauthorized,
+  }
+}
+
 // startTabStatus keeps the document title and the icon link in step with the
 // state and the page visibility. It returns a stop function.
 export function startTabStatus(src: TabSource, doc: Document = document): () => void {
@@ -90,8 +100,10 @@ export function startTabStatus(src: TabSource, doc: Document = document): () => 
   const apply = () => {
     const data = src.data()
     let counts: TabCounts | 'disconnected' = { needs: 0, done: 0, busy: 0 }
+    // The tracker follows visibility also while disconnected: a user who
+    // looked at the tab then must not see the same "done" after a reconnect.
+    if (data) counts = tracker.update(data, doc.visibilityState === 'hidden')
     if (data && !src.connected()) counts = 'disconnected'
-    else if (data) counts = tracker.update(data, doc.visibilityState === 'hidden')
     const title = tabTitle(counts)
     if (doc.title !== title) doc.title = title
     let link = doc.head.querySelector<HTMLLinkElement>('link[rel="icon"]')
@@ -109,8 +121,8 @@ export function startTabStatus(src: TabSource, doc: Document = document): () => 
   const stopWatch = watch(
     () => {
       const data = src.data()
-      const statuses = data?.workspaces.map((w) => w.folders.map((f) => `${w.name}/${f.name}=${f.status}`).join(',')).join(';')
-      return `${src.connected()}|${statuses ?? ''}`
+      const statuses = data?.workspaces.map((w) => w.folders.map((f) => [w.name, f.name, f.status]))
+      return JSON.stringify([src.connected(), statuses ?? null])
     },
     apply,
   )
