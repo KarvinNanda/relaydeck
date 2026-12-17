@@ -46,11 +46,11 @@ describe('faviconHref', () => {
     const href = decodeURIComponent(faviconHref({ needs: 1, done: 2, busy: 0 }))
     expect(href.startsWith('data:image/svg+xml,')).toBe(true)
     expect(href).toContain('#FBBF24')
-    expect(href).not.toContain('<circle cx="19" cy="19" r="3.6" fill="#22C55E"')
+    expect(href).not.toContain('<circle cx="18" cy="18" r="3.8" fill="#22C55E"')
   })
   it('has a green dot when agents are only done', () => {
     const href = decodeURIComponent(faviconHref({ needs: 0, done: 1, busy: 2 }))
-    expect(href).toContain('<circle cx="19" cy="19" r="3.6" fill="#22C55E"')
+    expect(href).toContain('<circle cx="18" cy="18" r="3.8" fill="#22C55E"')
     expect(href).not.toContain('#FBBF24')
   })
 })

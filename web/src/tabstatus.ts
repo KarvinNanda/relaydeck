@@ -39,12 +39,14 @@ const MARK =
 
 // faviconHref is the plain icon file, or the mark with a dot: amber when an
 // agent needs the user, green when agents are done. Busy alone has no dot.
+// The dark ring is thick so the green dot still stands out on the green
+// square at the real 16 px size.
 export function faviconHref(c: TabCounts | 'disconnected'): string {
   if (c === 'disconnected' || (!c.needs && !c.done)) return '/favicon.svg'
   const color = c.needs ? AMBER : GREEN
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${MARK}` +
-    `<circle cx="19" cy="19" r="5.2" fill="${INK}"/><circle cx="19" cy="19" r="3.6" fill="${color}"/></svg>`
+    `<circle cx="18" cy="18" r="6" fill="${INK}"/><circle cx="18" cy="18" r="3.8" fill="${color}"/></svg>`
   return 'data:image/svg+xml,' + encodeURIComponent(svg)
 }
 
