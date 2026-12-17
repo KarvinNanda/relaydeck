@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/vt"
 )
 
 const (
@@ -46,7 +46,7 @@ type Screen struct {
 	// pointer into the emulator buffer, so reading its fields after the
 	// emulator's own lock is released would race with a concurrent Write.
 	mu    sync.Mutex
-	em    *vt.SafeEmulator
+	em    *cvt.SafeEmulator
 	reply io.Writer
 	osc   oscFilter
 	// cols and rows are the size last asked for, so reset can rebuild the
@@ -70,11 +70,12 @@ func New(cols, rows int, reply io.Writer) *Screen {
 // more than once, and Write, Resize and State stay safe after it (the
 // emulator answers no queries then).
 //
-// vt.Emulator.Close is not used: it writes its closed flag with no lock while
-// the drain goroutine reads it in Read, which is a data race. Instead the
-// emulator's input pipe is closed. That pipe is an io.Pipe, which is
-// synchronised: the drain's Read returns EOF and the goroutine ends, and a
-// later reply write fails with ErrClosedPipe instead of blocking.
+// Emulator.Close is not used. In x/vt (before cvt) it wrote its closed flag
+// with no lock while the drain goroutine read it, a data race. cvt makes the
+// flag atomic, but the old way still works, so it stays: the emulator's input
+// pipe is closed. That pipe is an io.Pipe, which is synchronised: the drain's
+// Read returns EOF and the goroutine ends, and a later reply write fails with
+// ErrClosedPipe instead of blocking.
 func (s *Screen) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,7 +84,7 @@ func (s *Screen) Close() {
 }
 
 // closeDrain ends the drain goroutine of em. It tolerates a nil emulator.
-func closeDrain(em *vt.SafeEmulator) {
+func closeDrain(em *cvt.SafeEmulator) {
 	if em == nil {
 		return
 	}
@@ -94,8 +95,8 @@ func closeDrain(em *vt.SafeEmulator) {
 
 // newEmulator creates an emulator and starts the goroutine that drains its
 // query replies into s.reply.
-func (s *Screen) newEmulator(cols, rows int) *vt.SafeEmulator {
-	em := vt.NewSafeEmulator(cols, rows)
+func (s *Screen) newEmulator(cols, rows int) *cvt.SafeEmulator {
+	em := cvt.NewSafeEmulator(cols, rows)
 	// The detector reads only visible rows. The library ignores 0 (it keeps
 	// the 10,000 line default), so 1 is the smallest scrollback.
 	em.SetScrollbackSize(1)
@@ -226,7 +227,7 @@ func (s *Screen) State() (st State) {
 // not the input box. The draft is the text of every row after the prompt
 // mark, one line per row; faint text (the placeholder) does not count. n is
 // the number of rows in the box.
-func inputBox(em *vt.SafeEmulator, w, lower int) (draft string, n int, ok bool) {
+func inputBox(em *cvt.SafeEmulator, w, lower int) (draft string, n int, ok bool) {
 	for y := lower - 1; y >= 1; y-- {
 		if cellContent(em, 0, y) == "❯" && cellContent(em, 1, y) == nbsp {
 			if !isRule(em, y-1, w) {
@@ -246,7 +247,7 @@ func inputBox(em *vt.SafeEmulator, w, lower int) (draft string, n int, ok bool) 
 }
 
 // continuation reports whether row y can be a continuation row of a draft.
-func continuation(em *vt.SafeEmulator, w, y int) bool {
+func continuation(em *cvt.SafeEmulator, w, y int) bool {
 	if !blankCell(cellContent(em, 0, y)) || !blankCell(cellContent(em, 1, y)) {
 		return false
 	}
@@ -262,7 +263,7 @@ func blankCell(c string) bool { return c == "" || c == " " || c == nbsp }
 
 // rowDraft is the text of row y after the two prompt or indent cells, with
 // faint cells as spaces.
-func rowDraft(em *vt.SafeEmulator, w, y int) string {
+func rowDraft(em *cvt.SafeEmulator, w, y int) string {
 	var b strings.Builder
 	for x := 2; x < w; x++ {
 		c := em.CellAt(x, y)
@@ -303,7 +304,7 @@ func anchored(rows []string, lower int) bool {
 	return true
 }
 
-func cellContent(em *vt.SafeEmulator, x, y int) string {
+func cellContent(em *cvt.SafeEmulator, x, y int) string {
 	c := em.CellAt(x, y)
 	if c == nil {
 		return ""
@@ -311,7 +312,7 @@ func cellContent(em *vt.SafeEmulator, x, y int) string {
 	return c.Content
 }
 
-func rowText(em *vt.SafeEmulator, y, w int) string {
+func rowText(em *cvt.SafeEmulator, y, w int) string {
 	var b strings.Builder
 	for x := 0; x < w; x++ {
 		c := cellContent(em, x, y)
@@ -329,7 +330,7 @@ func rowText(em *vt.SafeEmulator, y, w int) string {
 // label run is allowed between rule characters, as long as it holds no
 // box-drawing characters, the row starts and ends with the rule character and
 // spans at least ruleRatio of the width.
-func isRule(em *vt.SafeEmulator, y, w int) bool {
+func isRule(em *cvt.SafeEmulator, y, w int) bool {
 	if cellContent(em, 0, y) != rule {
 		return false
 	}
