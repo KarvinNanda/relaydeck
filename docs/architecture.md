@@ -535,6 +535,7 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 | Terminal WebSocket protocol, query-reply filter, size clamp | `internal/server/ws.go`, `web/src/components/TerminalPanel.vue` |
 | Terminal renderer (WebGL or DOM), terminal font | `web/src/termrender.ts`, `createTerm` in `web/src/components/TerminalPanel.vue`, `--font` in `web/src/styles/tokens.css`, font imports in `web/src/main.ts` |
 | Event stream and state snapshot shape | `internal/daemon/events.go`, `internal/daemon/state.go`, `web/src/stores/state.ts`, `web/src/types.ts` |
+| Tab title and favicon (needs you, done, busy) | `web/src/tabstatus.ts` (counts, title, icon, `startTabStatus`), `web/public/favicon.svg`, `web/index.html` (icon link), the call in `web/src/App.vue`; `.svg` type in `internal/server/server.go:staticFiles` |
 | Panel count and layouts | `web/src/stores/panels.ts`, `web/src/components/PanelGrid.vue`, `web/src/components/LayoutSwitcher.vue` |
 | Messages drawer, timeline, notify graph | `web/src/components/NotifyView.vue`, `Timeline.vue`, `NotifyGraph.vue`, `web/src/stores/messages.ts` |
 | Logging | `internal/logx/logx.go` (JSON on stderr, `request_id` on every HTTP line, `agent_id` on agent lines) |
