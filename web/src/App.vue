@@ -12,6 +12,7 @@ import Sidebar from './components/Sidebar.vue'
 import PanelGrid from './components/PanelGrid.vue'
 import NotifyView from './components/NotifyView.vue'
 import FontSize from './components/FontSize.vue'
+import { startTabStatus } from './tabstatus'
 
 const host = window.location.host
 
@@ -110,13 +111,18 @@ function onSepKey(ev: KeyboardEvent): void {
 function blockFileDrop(ev: DragEvent): void {
   if (ev.dataTransfer?.types?.includes('Files')) ev.preventDefault()
 }
+// The tab title and icon show agent progress while the user is in another
+// tab (see tabstatus.ts).
+let stopTabStatus: (() => void) | undefined
 onMounted(() => {
   window.addEventListener('dragover', blockFileDrop)
   window.addEventListener('drop', blockFileDrop)
+  stopTabStatus = startTabStatus({ data: () => store.state.data, connected: () => store.state.connection === 'connected' })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('dragover', blockFileDrop)
   window.removeEventListener('drop', blockFileDrop)
+  stopTabStatus?.()
 })
 </script>
 

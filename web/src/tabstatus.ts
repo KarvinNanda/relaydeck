@@ -6,6 +6,7 @@
 // "done" is not a daemon status. It is an agent this tab saw busy while the
 // page was hidden (or busy when it was hidden) that is idle now. It clears
 // when the page is visible again, because then the user can see the panels.
+import { watch } from 'vue'
 import type { State } from './types'
 
 export interface TabCounts {
@@ -72,5 +73,49 @@ export function createTabTracker() {
       }
       return c
     },
+  }
+}
+
+export interface TabSource {
+  data(): State | null
+  connected(): boolean
+}
+
+// startTabStatus keeps the document title and the icon link in step with the
+// state and the page visibility. It returns a stop function.
+export function startTabStatus(src: TabSource, doc: Document = document): () => void {
+  const tracker = createTabTracker()
+  const apply = () => {
+    const data = src.data()
+    let counts: TabCounts | 'disconnected' = { needs: 0, done: 0, busy: 0 }
+    if (data && !src.connected()) counts = 'disconnected'
+    else if (data) counts = tracker.update(data, doc.visibilityState === 'hidden')
+    const title = tabTitle(counts)
+    if (doc.title !== title) doc.title = title
+    let link = doc.head.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (!link) {
+      link = doc.createElement('link')
+      link.rel = 'icon'
+      doc.head.appendChild(link)
+    }
+    const href = faviconHref(counts)
+    // Setting the same href again makes some browsers fetch the icon again.
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href)
+  }
+  // Only the statuses and the connection matter, so the watch follows a
+  // small key, not the whole state.
+  const stopWatch = watch(
+    () => {
+      const data = src.data()
+      const statuses = data?.workspaces.map((w) => w.folders.map((f) => `${w.name}/${f.name}=${f.status}`).join(',')).join(';')
+      return `${src.connected()}|${statuses ?? ''}`
+    },
+    apply,
+  )
+  doc.addEventListener('visibilitychange', apply)
+  apply()
+  return () => {
+    stopWatch()
+    doc.removeEventListener('visibilitychange', apply)
   }
 }

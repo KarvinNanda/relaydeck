@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createTabTracker, faviconHref, tabTitle } from './tabstatus'
+import { nextTick, reactive } from 'vue'
+import { createTabTracker, faviconHref, startTabStatus, tabTitle } from './tabstatus'
 import type { AgentStatus, FolderState, State } from './types'
 
 function folder(name: string, status: AgentStatus): FolderState {
@@ -112,5 +113,70 @@ describe('createTabTracker', () => {
     const t = createTabTracker()
     t.update(state({ a: { x: 'busy' }, b: { x: 'idle' } }), true)
     expect(t.update(state({ a: { x: 'idle' }, b: { x: 'idle' } }), true).done).toBe(1)
+  })
+})
+
+describe('startTabStatus', () => {
+  // A source like the store: plain getters over reactive state.
+  function setup(initial: State | null, connected = true) {
+    const src = reactive({ data: initial as State | null, connected })
+    let visibility: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    document.head.innerHTML = '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+    document.title = 'relaydeck'
+    const stop = startTabStatus({ data: () => src.data, connected: () => src.connected })
+    const setVisibility = (v: DocumentVisibilityState) => {
+      visibility = v
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const icon = () => document.head.querySelector<HTMLLinkElement>('link[rel="icon"]')!.getAttribute('href')
+    return { src, stop, setVisibility, icon }
+  }
+
+  it('sets the title and the icon from the state and follows changes', async () => {
+    const { src, stop, icon } = setup(state({ a: { x: 'busy', y: 'busy' } }))
+    expect(document.title).toBe('2 busy · relaydeck')
+    expect(icon()).toBe('/favicon.svg')
+    src.data = state({ a: { x: 'busy', y: 'attention' } })
+    await nextTick()
+    expect(document.title).toBe('1 needs you · 1 busy · relaydeck')
+    expect(icon()).toContain('data:image/svg+xml,')
+    stop()
+  })
+
+  it('marks an agent done when it finishes while the page is hidden, and clears it on return', async () => {
+    const { src, stop, setVisibility, icon } = setup(state({ a: { x: 'busy' } }))
+    setVisibility('hidden')
+    src.data = state({ a: { x: 'idle' } })
+    await nextTick()
+    expect(document.title).toBe('1 done · relaydeck')
+    expect(decodeURIComponent(icon()!)).toContain('#22C55E')
+    setVisibility('visible')
+    expect(document.title).toBe('relaydeck')
+    expect(icon()).toBe('/favicon.svg')
+    stop()
+  })
+
+  it('says disconnected while the daemon is not connected', async () => {
+    const { src, stop } = setup(state({ a: { x: 'busy' } }))
+    src.connected = false
+    await nextTick()
+    expect(document.title).toBe('disconnected · relaydeck')
+    stop()
+  })
+
+  it('keeps the plain name before the first state arrives', () => {
+    const { stop } = setup(null, false)
+    expect(document.title).toBe('relaydeck')
+    stop()
+  })
+
+  it('stops following the page after stop', async () => {
+    const { src, stop, setVisibility } = setup(state({ a: { x: 'busy' } }))
+    stop()
+    setVisibility('hidden')
+    src.data = state({ a: { x: 'idle' } })
+    await nextTick()
+    expect(document.title).toBe('1 busy · relaydeck')
   })
 })
