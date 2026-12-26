@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +30,9 @@ const (
 	HopLimit = 3
 	// MaxPendingPerTarget caps unread messages (including held ones) per target agent.
 	MaxPendingPerTarget = 50
+	// MaxPendingOther caps how many of those may come from other workspaces, so
+	// a linked workspace cannot block the messages of the own one.
+	MaxPendingOther = 10
 	// MaxFinishedPerWorkspace caps delivered and rejected messages kept per workspace.
 	// The oldest are dropped when a new message arrives. Pending messages are never dropped.
 	MaxFinishedPerWorkspace = 500
@@ -41,7 +43,8 @@ const (
 
 type Message struct {
 	ID        string    `json:"id"`
-	Workspace string    `json:"workspace"`
+	Workspace string    `json:"workspace"`      // of the receiver
+	FromWS    string    `json:"from_workspace"` // of the sender
 	From      string    `json:"from"`
 	To        string    `json:"to"`
 	Body      string    `json:"body"`
@@ -54,6 +57,9 @@ type Message struct {
 	reading  bool
 	requeues int
 }
+
+// crosses reports whether the message goes from one workspace to another.
+func (m Message) crosses() bool { return m.FromWS != m.Workspace }
 
 // Errors of Approve and Reject, so the HTTP layer can tell 404 from 409.
 var (
@@ -75,7 +81,8 @@ type Router struct {
 	newID func() string
 
 	mu      sync.Mutex
-	msgs    []*Message // creation order
+	links   map[[2]string]bool // workspaces that may message each other, and whether the user approves each message
+	msgs    []*Message         // creation order
 	byID    map[string]*Message
 	hop     map[agentKey]int
 	closed  map[string]bool       // agent ids whose process is gone: later reads are untracked
@@ -97,20 +104,23 @@ func NewRouter(dir Directory, now func() time.Time, newID func() string) *Router
 
 // Send validates and stores a message. The sender is not checked against the
 // directory: the caller derives it from the agent token.
+//
+// to is a folder of ws, or "workspace/folder" for a linked workspace. An
+// address without a link gets the same error as one that does not exist.
 func (r *Router) Send(ws, from, to, body string) (Message, error) {
-	names := append([]string(nil), r.dir.Folders(ws)...)
-	sort.Strings(names)
-	known := false
-	for _, n := range names {
-		if n == to {
-			known = true
-			break
+	var target Target
+	var valid []string
+	for _, t := range r.Targets(ws) {
+		valid = append(valid, t.Address)
+		if to == t.Address || to == t.WS+"/"+t.Folder {
+			target = t
 		}
 	}
-	if to == "" || !known {
-		return Message{}, fmt.Errorf("unknown folder %q; valid: %s", to, strings.Join(names, ", "))
+	unknown := fmt.Errorf("unknown folder %q; valid: %s", to, strings.Join(valid, ", "))
+	if target.Folder == "" {
+		return Message{}, unknown
 	}
-	if to == from {
+	if target.WS == ws && target.Folder == from {
 		return Message{}, errors.New("cannot notify yourself")
 	}
 	if body == "" {
@@ -125,26 +135,36 @@ func (r *Router) Send(ws, from, to, body string) (Message, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	pending := 0
+	ask, linked := r.links[pairOf(ws, target.WS)]
+	if target.WS != ws && !linked {
+		return Message{}, unknown // the link was removed since Targets
+	}
+	pending, other := 0, 0
 	for _, o := range r.msgs {
-		if o.Workspace == ws && o.To == to && (inFlight(o.State) || o.State == StateAwaitingApproval) {
+		if o.Workspace == target.WS && o.To == target.Folder && waiting(o.State) {
 			pending++
+			if o.crosses() {
+				other++
+			}
 		}
 	}
 	if pending >= MaxPendingPerTarget {
 		return Message{}, fmt.Errorf("%q has %d unread messages; wait until it reads them", to, MaxPendingPerTarget)
 	}
+	if target.WS != ws && other >= MaxPendingOther {
+		return Message{}, fmt.Errorf("%q has %d unread messages from other workspaces; wait until it reads them", to, MaxPendingOther)
+	}
 	hop := r.hop[agentKey{ws, from}] + 1
 	state := StateQueued
-	if hop >= HopLimit {
+	if hop >= HopLimit || (target.WS != ws && ask) {
 		state = StateAwaitingApproval
 	}
-	m := &Message{Workspace: ws, From: from, To: to, Body: body, Hop: hop, State: state}
+	m := &Message{Workspace: target.WS, FromWS: ws, From: from, To: target.Folder, Body: body, Hop: hop, State: state}
 	m.Created = r.now()
 	m.ID = r.newID()
 	r.msgs = append(r.msgs, m)
 	r.byID[m.ID] = m
-	r.prune(ws)
+	r.prune(m.Workspace)
 	r.publish(*m)
 	return *m, nil
 }
@@ -224,6 +244,9 @@ func (r *Router) Requeue(agentID string) {
 		}
 		m.requeues++
 		m.State = StateQueued
+		if !r.allowed(m) {
+			m.State = StateRejected
+		}
 		r.publish(*m)
 	}
 	delete(r.reads, agentID)
@@ -315,6 +338,9 @@ func inFlight(s State) bool {
 	return false
 }
 
+// waiting reports whether nobody has read the message yet and somebody still can.
+func waiting(s State) bool { return inFlight(s) || s == StateAwaitingApproval }
+
 // SetState moves a message between the in-flight states (queued, held_external,
 // held_draft, nudged). It refuses any other current or target state: delivered is
 // reachable only through Read, queued from awaiting_approval only through Approve,
@@ -365,7 +391,7 @@ func (r *Router) Drop(ws, to string) int {
 	defer r.mu.Unlock()
 	n := 0
 	for _, m := range r.msgs {
-		if m.Workspace != ws || m.To != to || !(inFlight(m.State) || m.State == StateAwaitingApproval) {
+		if m.Workspace != ws || m.To != to || !waiting(m.State) {
 			continue
 		}
 		m.State = StateRejected
@@ -375,13 +401,13 @@ func (r *Router) Drop(ws, to string) int {
 	return n
 }
 
-// Timeline returns every message of the workspace, oldest first.
+// Timeline returns every message to or from the workspace, oldest first.
 func (r *Router) Timeline(ws string) []Message {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []Message
 	for _, m := range r.msgs {
-		if m.Workspace == ws {
+		if m.Workspace == ws || m.FromWS == ws {
 			out = append(out, *m)
 		}
 	}

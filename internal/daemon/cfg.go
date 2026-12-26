@@ -87,16 +87,13 @@ func (d *Daemon) commit(change func(cur []config.Workspace) ([]config.Workspace,
 	err := d.cfg.Update(d.opts.ConfigPath, func(c *config.Config) error {
 		next, err := change(cloneWorkspaces(c.Workspaces))
 		if err == nil {
-			if verr := c.ValidateWith(next); verr != nil {
+			c.SetWorkspaces(next)
+			if verr := c.Validate(); verr != nil {
 				err = fmt.Errorf("%w: %v", ErrInvalid, verr)
 			}
 		}
-		if err != nil {
-			changeErr = err
-			return err
-		}
-		c.Workspaces = next
-		return nil
+		changeErr = err
+		return err
 	})
 	if err != nil && changeErr == nil {
 		d.log.Error("save config failed", "error", err.Error())
