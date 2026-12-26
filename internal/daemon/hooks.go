@@ -30,6 +30,13 @@ func (d *Daemon) onHook(agentID string, r hook.Report) {
 		// new turn: the messages it read are final.
 		d.router.Confirm(agentID)
 	}
+	if r.Event == "Interrupt" {
+		// Before the status turns idle, so no Tick sees idle without it.
+		d.deliv.Interrupted(t.WS, t.Folder)
+		d.interrupted.Store(agentID, true)
+	} else {
+		d.interrupted.Delete(agentID)
+	}
 	if r.Event == "UserPromptSubmit" {
 		// Busy first, so a Tick between the two calls cannot see "idle"
 		// and nudge again while the prompt that confirms the nudge runs.

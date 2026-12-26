@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/KarvinNanda/relaydeck/internal/config"
@@ -35,7 +36,10 @@ type Input struct {
 	GOOS         string
 	CswapPath    string // "" if not on PATH
 	RuntimeDir   string // per-agent dir for generated files
-	BaseEnv      []string
+	// InterruptHook registers the Interrupt hook event. Set it only when
+	// KnowsInterrupt says so.
+	InterruptHook bool
+	BaseEnv       []string
 }
 
 // Command is the result. Files maps full paths to contents.
@@ -160,8 +164,12 @@ func Build(in Input) (Command, error) {
 	if err != nil {
 		return Command{}, err
 	}
+	events := hookEvents
+	if in.InterruptHook {
+		events = append(slices.Clone(hookEvents), "Interrupt")
+	}
 	hooks := map[string]any{}
-	for _, ev := range hookEvents {
+	for _, ev := range events {
 		hooks[ev] = []any{map[string]any{"hooks": []any{map[string]any{
 			"type": "command", "command": `"` + in.RelaydeckExe + `" hook ` + ev,
 		}}}}

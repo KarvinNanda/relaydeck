@@ -60,6 +60,12 @@ func TestStateFromFixtures(t *testing.T) {
 		{"nudge-pasted-60", true, false, false, false, false},
 		{"busy-60", true, true, true, false, false},
 		{"trust-dialog-60", false, false, false, true, false},
+		// A permission dialog, and the same turn 2 s after the user approved
+		// it. The daemon tells the two apart by Busy (daemon.checkResumed).
+		{"permission-dialog", false, false, false, false, false},
+		{"permission-dialog-approved", true, true, true, false, false},
+		{"permission-dialog-60", false, false, false, false, false},
+		{"permission-dialog-60-approved", true, true, true, false, false},
 		// A named session (/rename, or --name on older relaydeck builds) has
 		// its name inside the top rule of the input box.
 		{"prompt-empty-named-77", true, true, false, false, true},

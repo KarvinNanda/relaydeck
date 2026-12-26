@@ -45,6 +45,9 @@ const (
 	// typedQuiet is how long the user must be quiet, with an empty box, before
 	// the "user touched the input" flag is cleared.
 	typedQuiet = 2 * time.Second
+	// interruptHold is how long messages wait after the user interrupted a
+	// turn, so there is time to type a correction first.
+	interruptHold = 60 * time.Second
 	// ctrlU clears the input line.
 	ctrlU = "\x15"
 )
@@ -113,6 +116,9 @@ type Deliverer struct {
 	pmu     sync.Mutex
 	prompts map[Target]time.Time // when UserPromptSubmit last fired, not yet seen by Tick
 	asks    map[Target]time.Time // when DeliverNow was asked, not yet seen by Tick
+	// interrupts is when the user last interrupted a turn. The next prompt,
+	// the end of the process or interruptHold removes it.
+	interrupts map[Target]time.Time
 }
 
 // New builds a Deliverer. targets lists the agents to check on each Tick (the
@@ -137,6 +143,7 @@ func New(r *notify.Router, a Agents, enterDelay time.Duration, now func() time.T
 		extCache:   map[Target]extResult{},
 		prompts:    map[Target]time.Time{},
 		asks:       map[Target]time.Time{},
+		interrupts: map[Target]time.Time{},
 	}, nil
 }
 
@@ -180,8 +187,30 @@ func (d *Deliverer) safeTick(ctx context.Context) {
 func (d *Deliverer) PromptSubmitted(ws, folder string) {
 	d.pmu.Lock()
 	d.prompts[Target{ws, folder}] = d.now()
+	delete(d.interrupts, Target{ws, folder})
 	d.pmu.Unlock()
 	d.Kick()
+}
+
+// Interrupted records that the user stopped a turn (the Interrupt hook).
+// Messages wait interruptHold, so a nudge does not start a new turn right
+// after the user ended one. It never waits for a running Tick.
+func (d *Deliverer) Interrupted(ws, folder string) {
+	d.pmu.Lock()
+	d.interrupts[Target{ws, folder}] = d.now()
+	d.pmu.Unlock()
+}
+
+// interruptHeld reports whether an interrupt still holds t's messages.
+func (d *Deliverer) interruptHeld(t Target) bool {
+	d.pmu.Lock()
+	defer d.pmu.Unlock()
+	at, ok := d.interrupts[t]
+	if ok && !d.now().Before(at.Add(interruptHold)) {
+		delete(d.interrupts, t)
+		ok = false
+	}
+	return ok
 }
 
 // DeliverNow makes the next delivery to this target skip the draft check once
@@ -222,6 +251,11 @@ func (d *Deliverer) prune(listed map[Target]bool) {
 	for t := range d.prompts {
 		if !listed[t] {
 			delete(d.prompts, t)
+		}
+	}
+	for t := range d.interrupts {
+		if !listed[t] {
+			delete(d.interrupts, t)
 		}
 	}
 	d.pmu.Unlock()
@@ -309,6 +343,9 @@ func (d *Deliverer) tickTarget(t Target) {
 	d.pruneRenudged(t, pending)
 
 	if !d.a.Running(t.WS, t.Folder) {
+		d.pmu.Lock()
+		delete(d.interrupts, t) // it was about the process that is gone
+		d.pmu.Unlock()
 		d.notRunning(t, pending)
 		return
 	}
@@ -369,6 +406,9 @@ func (d *Deliverer) tickTarget(t Target) {
 	case agent.StatusIdle:
 	default:
 		return // starting, busy, attention, stopped: wait
+	}
+	if d.interruptHeld(t) && !forced {
+		return
 	}
 	scr := d.a.Screen(t.WS, t.Folder)
 	if scr.Trust || !scr.InputVisible {

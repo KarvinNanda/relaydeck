@@ -58,6 +58,11 @@ func TestHookEventsSetStatus(t *testing.T) {
 		{hook.Report{Event: "SessionStart"}, agent.StatusIdle},
 		{hook.Report{Event: "UserPromptSubmit"}, agent.StatusBusy},
 		{hook.Report{Event: "Stop"}, agent.StatusIdle},
+		// Esc during a turn, and Esc in a permission dialog: no Stop follows.
+		{hook.Report{Event: "UserPromptSubmit"}, agent.StatusBusy},
+		{hook.Report{Event: "Interrupt"}, agent.StatusIdle},
+		{hook.Report{Event: "Notification", NotificationType: "permission_prompt"}, agent.StatusAttention},
+		{hook.Report{Event: "Interrupt"}, agent.StatusIdle},
 		{hook.Report{Event: "Notification", NotificationType: "permission_prompt"}, agent.StatusAttention},
 		{hook.Report{Event: "Notification", NotificationType: "idle_prompt"}, agent.StatusIdle},
 	}

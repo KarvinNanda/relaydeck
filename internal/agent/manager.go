@@ -200,16 +200,32 @@ func (m *Manager) emit(e Event) {
 // SetStatus changes an agent's status (called by the hook handler) and emits
 // an event. It is ignored for unknown or stopped agents.
 func (m *Manager) SetStatus(id string, s Status) {
+	if a, ok := m.Get(id); ok {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		m.setStatus(a, s)
+	}
+}
+
+// SwapStatus changes the status only if it is still from, and reports whether
+// it did. A caller that decided on an older reading (the screen) cannot
+// overwrite a hook that landed in between.
+func (m *Manager) SwapStatus(id string, from, to Status) bool {
 	a, ok := m.Get(id)
 	if !ok {
-		return
+		return false
 	}
 	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.status == from && m.setStatus(a, to)
+}
+
+// setStatus needs a.mu, also for the emit: see waitLoop.
+func (m *Manager) setStatus(a *Agent, s Status) bool {
 	if a.stopped {
-		a.mu.Unlock()
-		return
+		return false
 	}
 	a.status = s
-	m.emit(Event{AgentID: id, Status: s})
-	a.mu.Unlock()
+	m.emit(Event{AgentID: a.id, Status: s})
+	return true
 }

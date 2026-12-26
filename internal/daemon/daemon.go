@@ -58,6 +58,10 @@ const (
 	// folder or session open in a terminal (#89).
 	defaultExternalEvery = 5 * time.Second
 	defaultStopGrace     = 5 * time.Second
+	// defaultResumedEvery: reading one screen is cheap, and only agents that
+	// wait for the user or were just interrupted are read.
+	defaultResumedEvery  = 500 * time.Millisecond
+	claudeVersionTimeout = 3 * time.Second
 )
 
 // Options configures a Daemon. DefaultOptions fills the real values; tests
@@ -89,6 +93,12 @@ type Options struct {
 	// CswapMapped reads the account cswap maps to dir (`cswap map`, no
 	// arguments). Used to prefill the account of a new folder.
 	CswapMapped func(ctx context.Context, path, dir string) (string, bool, error)
+
+	// ClaudeVersion returns the output of `claude --version`.
+	ClaudeVersion func(ctx context.Context) (string, error)
+	// ResumedEvery is how often agents that wait for the user are checked for
+	// work that started without a hook (checkResumed); default 500 ms.
+	ResumedEvery time.Duration
 
 	CswapEvery time.Duration
 	EnterDelay time.Duration
@@ -168,6 +178,10 @@ type Daemon struct {
 	hub    hub
 	life   lifecycle
 
+	// interrupted holds the ids of agents whose last hook was Interrupt
+	// (checkResumed).
+	interrupted sync.Map
+
 	acctMu sync.Mutex
 	acct   Account
 
@@ -230,6 +244,12 @@ func New(o Options) (*Daemon, error) {
 	if o.CswapMapped == nil {
 		o.CswapMapped = cswap.MappedAccount
 	}
+	if o.ClaudeVersion == nil {
+		o.ClaudeVersion = claudeVersion
+	}
+	if o.ResumedEvery <= 0 {
+		o.ResumedEvery = defaultResumedEvery
+	}
 	if o.CswapEvery <= 0 {
 		o.CswapEvery = defaultCswapEvery
 	}
@@ -278,17 +298,19 @@ func (d *Daemon) ToolsHandler() http.Handler {
 	return mcpserver.Handlers(d.router, d.dir, d.statusName, d.WhoAmI)
 }
 
-// Run starts the delivery loop, the event fan-in and the cswap poll, and
-// blocks until ctx ends. Then it stops every agent and returns.
+// Run starts the delivery loop, the event fan-in and the polls (cswap,
+// external sessions, resumed work), and blocks until ctx ends. Then it stops
+// every agent and returns.
 func (d *Daemon) Run(ctx context.Context) {
 	evs, cancelEvs := d.mgr.Events()
 	msgs, cancelMsgs := d.router.Subscribe()
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
 	safeGo(d.log, "delivery", func() { defer wg.Done(); d.deliv.Run(ctx) })
 	safeGo(d.log, "fan-in", func() { defer wg.Done(); d.fanIn(ctx, evs, msgs) })
 	safeGo(d.log, "cswap-poll", func() { defer wg.Done(); d.pollCswap(ctx) })
 	safeGo(d.log, "external-poll", func() { defer wg.Done(); d.pollExternal(ctx) })
+	safeGo(d.log, "resumed-poll", func() { defer wg.Done(); d.pollResumed(ctx) })
 	<-ctx.Done()
 	wg.Wait()
 	cancelEvs()

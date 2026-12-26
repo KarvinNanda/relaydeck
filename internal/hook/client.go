@@ -14,8 +14,9 @@ import (
 	"time"
 )
 
-// Events lists the hook events relaydeck registers.
-var Events = []string{"SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"}
+// Events lists the hook events relaydeck registers. Interrupt only with a
+// Claude Code that knows it (launch.KnowsInterrupt).
+var Events = []string{"SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "Notification", "SessionEnd"}
 
 const (
 	maxStdin   = 1 << 20

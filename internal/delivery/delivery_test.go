@@ -1472,3 +1472,64 @@ func TestRunningExternalHoldsNudged(t *testing.T) {
 		t.Fatalf("state %s, %d more writes", g.state(m.ID), g.fa.nInjected()-n)
 	}
 }
+
+// Esc ends a turn and leaves the agent idle with an empty box. A nudge right
+// then would start a new turn just after the user stopped one, so messages
+// wait interruptHold.
+func TestInterruptHoldsMessages(t *testing.T) {
+	g := newRig()
+	m := g.send(t, "x")
+	g.d.Interrupted("ws", "fe")
+	g.tick()
+	g.c.add(interruptHold - time.Second)
+	g.tick()
+	if g.fa.nInjected() != 0 || g.state(m.ID) != notify.StateQueued {
+		t.Fatalf("nudged during the hold: %q, state %s", g.fa.injected, g.state(m.ID))
+	}
+	g.c.add(time.Second)
+	g.tick()
+	if g.state(m.ID) != notify.StateNudged {
+		t.Fatalf("state after the hold %s, want nudged", g.state(m.ID))
+	}
+}
+
+// The user's next prompt ends the hold: they have moved on, and the message
+// goes out when that turn is over.
+func TestPromptEndsInterruptHold(t *testing.T) {
+	g := newRig()
+	m := g.send(t, "x")
+	g.d.Interrupted("ws", "fe")
+	g.tick()
+	g.confirm()
+	g.tick()
+	if g.state(m.ID) != notify.StateNudged {
+		t.Fatalf("state %s, want nudged", g.state(m.ID))
+	}
+}
+
+// Deliver now is the user's own request, so it does not wait for the hold.
+func TestDeliverNowIgnoresInterruptHold(t *testing.T) {
+	g := newRig()
+	m := g.send(t, "x")
+	g.d.Interrupted("ws", "fe")
+	g.tick()
+	g.d.DeliverNow("ws", "fe")
+	g.tick()
+	if g.state(m.ID) != notify.StateNudged {
+		t.Fatalf("state %s, want nudged", g.state(m.ID))
+	}
+}
+
+// The hold belongs to the process that was interrupted, not to the folder.
+func TestInterruptHoldEndsWithTheProcess(t *testing.T) {
+	g := newRig()
+	m := g.send(t, "x")
+	g.d.Interrupted("ws", "fe")
+	g.fa.set(func(f *fakeAgents) { f.running = false })
+	g.tick()
+	g.fa.set(func(f *fakeAgents) { f.running = true })
+	g.tick()
+	if g.state(m.ID) != notify.StateNudged {
+		t.Fatalf("state %s, want nudged", g.state(m.ID))
+	}
+}

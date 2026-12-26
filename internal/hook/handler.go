@@ -42,12 +42,15 @@ func shortASCII(s string) string {
 // StatusFor maps a report to an agent status. ok is false for an unknown event.
 func StatusFor(r Report) (status string, ok bool) {
 	switch r.Event {
-	case "SessionStart", "Stop":
+	case "SessionStart", "Stop", "Interrupt":
+		// Interrupt: Esc during a turn or in a permission dialog. Stop does
+		// not fire then.
 		return "idle", true
 	case "UserPromptSubmit":
 		return "busy", true
 	case "Notification":
-		// idle_prompt fires 60 s after Stop and is the only signal after an Esc cancel.
+		// idle_prompt fires about 60 s after Stop, but not after an Esc
+		// (checked for 2 minutes with Claude Code 2.1.358).
 		if r.NotificationType == "idle_prompt" {
 			return "idle", true
 		}
