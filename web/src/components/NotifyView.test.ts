@@ -15,6 +15,7 @@ function snapshot(): State {
   return {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: [{ name: 'game-lounge', folders: [f('be'), f('fe-admin'), f('worker')] }],
   }
 }
@@ -22,7 +23,7 @@ function snapshot(): State {
 let n = 0
 function msg(state: MessageState, from = 'be', to = 'fe-admin'): Message {
   n++
-  return { id: `m${n}`, workspace: 'game-lounge', from, to, body: `body ${n}`, hop: state === 'awaiting_approval' ? 3 : 1, created: '2026-11-17T10:42:05Z', state }
+  return { id: `m${n}`, workspace: 'game-lounge', from_workspace: 'game-lounge', from, to, body: `body ${n}`, hop: state === 'awaiting_approval' ? 3 : 1, created: '2026-11-17T10:42:05Z', state }
 }
 
 let list: Message[] = []
@@ -89,6 +90,25 @@ describe('NotifyView', () => {
     await b.trigger('click')
     expect(store.ui.messagesOpen).toBe(false)
     expect(prefs.messagesOpen).toBe(false) // a click is the user's choice (#79)
+  })
+
+  it('adds only the folders of other workspaces that are in a message to the graph', async () => {
+    const other = { ...snapshot().workspaces[0], name: 'shop' }
+    store.state.data!.workspaces.push(other)
+    list = [{ ...msg('delivered', 'be', 'worker'), workspace: 'shop' }, { ...msg('delivered', 'fe-admin', 'be'), from_workspace: 'shop' }]
+    const w = mount(NotifyView)
+    await flushPromises()
+    expect(w.findAll('g.node text').map((t) => t.text())).toEqual(['be', 'fe-admin', 'worker', 'shop/fe-ad…', 'shop/worker'])
+  })
+
+  it('opens and closes the workspace links', async () => {
+    const w = mount(NotifyView)
+    await flushPromises()
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
+    await w.find('button.links').trigger('click')
+    expect(w.find('[role="dialog"]').text()).toContain('Workspace links')
+    await w.find('button[aria-label="Close"]').trigger('click')
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
   })
 
   it('stops following events when unmounted', async () => {

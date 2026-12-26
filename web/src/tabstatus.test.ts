@@ -12,6 +12,7 @@ function state(spec: Record<string, Record<string, AgentStatus>>): State {
   return {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: Object.entries(spec).map(([name, folders]) => ({
       name,
       folders: Object.entries(folders).map(([f, s]) => folder(f, s)),

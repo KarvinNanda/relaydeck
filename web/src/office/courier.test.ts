@@ -4,7 +4,7 @@ import { createCourier } from './courier'
 
 const NOW = Date.parse('2026-12-26T10:00:00Z')
 const msg = (id: string, state: MessageState, ageSeconds = 0): Message => ({
-  id, workspace: 'one', from: 'api', to: 'web', body: 'hello', hop: 0, state,
+  id, workspace: 'one', from_workspace: 'one', from: 'api', to: 'web', body: 'hello', hop: 0, state,
   created: new Date(NOW - ageSeconds * 1000).toISOString(),
 })
 

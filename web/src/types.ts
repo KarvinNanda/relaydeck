@@ -27,7 +27,7 @@ export interface FolderState {
   screen?: 'trust' | 'waiting_for_prompt'
   on_default_login: boolean // a cswap switch would move this agent
   pending: number // unread: queued, held or nudged
-  awaiting_approval: number // held at the hop limit
+  awaiting_approval: number // to this folder, waiting for Approve or Reject
   external_pid?: number // a claude outside relaydeck has this folder or session open (#89)
 }
 
@@ -40,6 +40,14 @@ export interface State {
   platform: string
   account: Account
   workspaces: WorkspaceState[]
+  links: WorkspaceLink[]
+}
+
+// A pair of workspaces whose agents can message each other.
+export interface WorkspaceLink {
+  a: string
+  b: string
+  ask: boolean // the user approves every message
 }
 
 export type MessageState =
@@ -53,7 +61,8 @@ export type MessageState =
 
 export interface Message {
   id: string
-  workspace: string
+  workspace: string // of the receiver
+  from_workspace: string // of the sender
   from: string
   to: string
   body: string // agent text: render only with text interpolation, never v-html
@@ -93,7 +102,7 @@ export interface ExternalEvent {
   ws: string
   folder: string
 }
-// A workspace or folder was added or removed (#116); the store refreshes.
+// A workspace, folder or link was added or removed; the store refreshes.
 export interface ConfigEvent {
   type: 'config'
 }

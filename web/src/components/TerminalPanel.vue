@@ -116,7 +116,7 @@ const msgs = held.messages
 // The chip counts held_draft messages only. The sidebar's pending count also
 // includes nudged messages, so the two numbers can differ.
 const heldByDraft = computed(
-  () => msgs.newestFirst.value.filter((m) => m.to === props.folder && m.state === 'held_draft').length,
+  () => msgs.newestFirst.value.filter((m) => m.workspace === props.ws && m.to === props.folder && m.state === 'held_draft').length,
 )
 const loadFailed = computed(() => msgs.error.value !== '')
 const showWaiting = computed(() => status.value === 'idle' && (f.value?.pending ?? 0) > 0 && heldByDraft.value > 0)

@@ -16,6 +16,12 @@ export interface MessagesDeps {
   store: Pick<Store, 'state' | 'activeWorkspace' | 'onEvent'>
 }
 
+// A folder of another workspace is written as workspace/folder. Two
+// workspaces may have a folder with the same name.
+export const crosses = (m: Message): boolean => m.from_workspace !== m.workspace
+export const sender = (m: Message): string => (crosses(m) ? `${m.from_workspace}/${m.from}` : m.from)
+export const receiver = (m: Message): string => (crosses(m) ? `${m.workspace}/${m.to}` : m.to)
+
 export interface Counts {
   awaiting: number // awaiting_approval: needs Approve or Reject
   held: number // held_external: needs "Start new session" or Wait
@@ -114,7 +120,7 @@ export function createMessages(deps: MessagesDeps = { api, store }) {
   }
 
   function onEvent(e: DaemonEvent): void {
-    if (e.type !== 'message' || ws === null || e.message.workspace !== ws) return
+    if (e.type !== 'message' || ws === null || (e.message.workspace !== ws && e.message.from_workspace !== ws)) return
     buffered?.push(e.message)
     list.value = upsert(list.value, e.message)
     light(e.message.id)

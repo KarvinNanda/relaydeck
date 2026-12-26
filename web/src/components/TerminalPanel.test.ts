@@ -206,12 +206,13 @@ function setFolder(over: Partial<FolderState> = {}, platform = 'darwin'): void {
   store.state.data = {
     platform,
     account: { cswap: true, known: true, default: '1' },
+    links: [],
     workspaces: [{ name: 'game-lounge', folders: [folder(over)] }],
   }
 }
 
 function heldDraft(id: string): Message {
-  return { id, workspace: 'game-lounge', from: 'be', to: 'fe-admin', body: 'API is up', hop: 1, created: '2026-11-18T10:42:05Z', state: 'held_draft' }
+  return { id, workspace: 'game-lounge', from_workspace: 'game-lounge', from: 'be', to: 'fe-admin', body: 'API is up', hop: 1, created: '2026-11-18T10:42:05Z', state: 'held_draft' }
 }
 
 async function mountPanel(props: Partial<{ focused: boolean; maximized: boolean; canMaximize: boolean }> = {}) {
@@ -434,7 +435,7 @@ describe('TerminalPanel header', () => {
 
 describe('TerminalPanel waiting messages', () => {
   it('shows N messages waiting with Deliver now when idle with a draft', async () => {
-    messages = [heldDraft('m1'), heldDraft('m2'), { ...heldDraft('m3'), to: 'be' }]
+    messages = [heldDraft('m1'), heldDraft('m2'), { ...heldDraft('m3'), to: 'be' }, { ...heldDraft('m4'), workspace: 'shop' }]
     setFolder({ status: 'idle', pending: 2 })
     await mountPanel()
     const chip = w!.find('.waiting')

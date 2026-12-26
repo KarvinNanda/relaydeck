@@ -155,7 +155,7 @@ The screen looks like this:
 
 ### Create a workspace and add folders
 
-A workspace is a group of folders whose agents can message each other. Agents can only reach folders in their own workspace.
+A workspace is a group of folders whose agents can message each other. Agents can only reach folders in their own workspace, until you link it to another one (see [section 6](#6-making-agents-talk-to-each-other)).
 
 1. In the sidebar, click **Add workspace**, type a name and click **Add**.
 2. Under the workspace, click **Add folder**. A dialog opens.
@@ -251,11 +251,26 @@ Click **Messages** in the top bar. The drawer shows a timeline (newest first) wi
 | `nudged` | The nudge was typed. The agent has not read the message yet. | Nothing. relaydeck nudges once more if needed. |
 | `delivered (read)` | The agent called `read_messages`. | Nothing. |
 | `awaiting approval (hop N)` | The message reached the hop limit. | Click **Approve** or **Reject**. |
-| `rejected` | You rejected it. | Nothing. |
+| `awaiting approval (other workspace)` | The message goes to another workspace and the link asks you. | Read the text, then click **Approve** or **Reject**. |
+| `rejected` | You rejected it, or its folder or link was removed. | Nothing. |
 
 **Hop limit.** A message sent in reply to a chain of messages has a hop count. At hop 3, relaydeck holds the message and asks you. This stops two agents from talking to each other forever. Click **Approve** to deliver it or **Reject** to drop it. The sidebar and the Messages button show a count of messages that await approval.
 
 **Deliver now.** If you have an unsent draft in a panel, relaydeck will not type into it. The panel shows "N messages waiting" and a **Deliver now** button (the drawer has the same button on the message). The first click changes the label to "Submit draft too?". That is a warning: the draft in the input box is submitted together with the nudge. Click again to confirm.
+
+### Messages between workspaces
+
+Agents of two workspaces cannot message each other until you link the two. All pairs are off at first.
+
+1. Open **Messages** and click **Workspace links**.
+2. Pick two workspaces and click **Link, ask me**. The link works in both directions.
+3. Each message between the two now waits for you as `awaiting approval (other workspace)`. The drawer shows its whole text. **Approve** delivers it, and starts the agent if it is stopped.
+
+If you trust a pair, set it to **Allow**. Its agents then message and start each other without asking you. A chain still stops at the third message (the hop limit). **Remove** closes the pair at once: messages that nobody has read yet become `rejected`.
+
+An agent sees the folders of a linked workspace in `list_folders`, with the workspace in front: `shop/api`. An agent that already runs learns about a new link when it calls that tool, so ask it to "check list_folders" first. Links are not passed on: when `blog` is linked to `shop`, and `shop` to `tools`, `blog` still cannot reach `tools`.
+
+A link is not a sandbox. It decides who can send messages through relaydeck. Every agent runs as your own OS user, so an agent with a shell can still open the files of other folders if its permission mode allows it.
 
 ## 7. Working with the terminal side by side
 
@@ -329,6 +344,7 @@ Shift+Enter or Ctrl+Enter starts a new line in the input box instead of sending 
 - Automatic delivery reads the terminal screen. It is validated on Claude Code 2.1.326 and 2.1.327. A new Claude Code layout makes delivery wait, not misfire. **Deliver now** is the way out.
 - The 4 panel limit is enforced in the browser only. A chat in the Office view does not count.
 - A multi-agent chain needs an instruction from you in each agent.
+- A relaydeck build from before workspace links does not start with a `config.yaml` that has `links`. Remove that block first.
 - The daemon keeps the newest 500 finished messages per workspace.
 - Windows had one manual run on a real machine (the checklist in [#34](https://github.com/KarvinNanda/relaydeck/issues/34)); Windows builds and tests run in CI on every change. cswap accounts are untested. Safari was not tested.
 
