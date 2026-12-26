@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"charm.land/cvt"
 )
 
 func fixture(t *testing.T, name string) (data []byte, cols, rows int) {
@@ -430,21 +432,30 @@ func TestOSCFilterProperties(t *testing.T) {
 	}
 }
 
+// brokenEmulator panics like a library bug would. It must be an ordinary
+// panic, not a nil pointer: Go 1.27.5 can crash on Windows when a nil
+// dereference is recovered on a small stack (#150, golang/go#81238).
+type brokenEmulator struct{ cvt.Terminal }
+
+func (brokenEmulator) Width() int      { panic("broken emulator") }
+func (brokenEmulator) Resize(int, int) { panic("broken emulator") }
+
 // State and Resize recover like Write: a broken emulator gives the zero
 // State, is replaced by a blank one of the right size, and later calls work.
 func TestStateAndResizeRecoverFromPanic(t *testing.T) {
 	s := New(80, 24, nil)
-	s.em = nil // any call on it now panics
+	defer s.Close()
+	s.em = brokenEmulator{s.em}
 	if st := s.State(); st != (State{}) {
 		t.Fatalf("State after panic = %+v, want zero", st)
 	}
-	if s.em == nil || s.em.Width() != 80 || s.em.Height() != 24 {
+	if _, broken := s.em.(brokenEmulator); broken || s.em.Width() != 80 || s.em.Height() != 24 {
 		t.Fatal("emulator was not replaced by a blank one of the same size")
 	}
 
-	s.em = nil
+	s.em = brokenEmulator{s.em}
 	s.Resize(100, 30)
-	if s.em == nil || s.em.Width() != 100 || s.em.Height() != 30 {
+	if _, broken := s.em.(brokenEmulator); broken || s.em.Width() != 100 || s.em.Height() != 30 {
 		t.Fatal("Resize did not rebuild the emulator at the new size")
 	}
 	if st := s.State(); st != (State{}) {
