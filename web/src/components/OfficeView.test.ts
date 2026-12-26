@@ -144,7 +144,7 @@ describe('people and rooms', () => {
   it('shows names as text, never as HTML', async () => {
     await open(office(['one', [folder('<img src=x>', 'busy')]]))
     expect(w!.find('.person img').exists()).toBe(false)
-    expect(w!.find('.person').attributes('title')).toBe('<img src=x>')
+    expect(w!.find('.person').attributes('title')).toBe('<img src=x>: working')
   })
 
   it('a workspace without folders offers to add one, and no workspace at all too', async () => {

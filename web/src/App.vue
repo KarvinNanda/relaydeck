@@ -258,6 +258,10 @@ onBeforeUnmount(() => {
 .views button[aria-pressed="true"] { background: var(--muted); color: var(--text); font-weight: 600; }
 .views button:focus-visible { position: relative; z-index: 1; }
 .app.office .top { padding-left: var(--s-5); }
+/* the counts of the Office need the room; the marked room says the same */
+@media (max-width: 1500px) {
+  .app.office .host, .app.office .crumb { display: none; }
+}
 .crumb { display: flex; align-items: center; gap: var(--s-3); color: var(--text-muted); min-width: 0; }
 .crumb b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spacer { flex: 1; }

@@ -96,7 +96,7 @@ const counts = computed(() => {
   return [
     { ...info('attention'), n: count('attention') },
     { ...info('done'), n: count('done') },
-    { ...info('busy'), n: count('busy', 'starting') },
+    { ...info('busy'), n: count('busy', 'starting') }, // an agent that starts is on its way to work
     { ...info('idle'), n: count('idle') },
     { ...info('stopped'), n: count('stopped') },
   ]
@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="area" class="office">
+  <div ref="area" class="office" :class="{ off: offline }">
     <Teleport defer to="#layout-slot">
       <ul class="counts" aria-label="Agents">
         <li v-for="c in counts" :key="c.word" :class="{ zero: c.n === 0 }" :title="c.word">
@@ -383,13 +383,13 @@ onBeforeUnmount(() => {
       </ul>
       <div class="add-ws" @keydown.esc="closeAddWs">
         <button ref="addWsBtn" class="btn" type="button" :aria-expanded="addingWs" @click="addingWs = !addingWs">
-          <Icon name="plus" /><span class="lab">Workspace</span>
+          <Icon name="plus" /><Icon name="layers" class="phone-only" /><span class="lab">Workspace</span>
         </button>
         <div v-if="addingWs" class="pop"><AddWorkspaceForm @close="closeAddWs" /></div>
       </div>
     </Teleport>
 
-    <div ref="stage" class="stage" :class="{ off: offline, beside: chat && chatSize === 'side' }">
+    <div ref="stage" class="stage" :class="{ beside: chat && chatSize === 'side' }">
       <canvas v-show="!tooMany" ref="canvas" aria-hidden="true"></canvas>
 
       <div v-if="tooMany || noCanvas" class="instead">
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
               :aria-label="`${r.awaiting} awaiting approval in ${r.name}. Open messages`"
               :title="`${r.awaiting} awaiting approval`"
               @click="showMessages(r.name)"
-            ><Icon name="shield" />{{ r.awaiting }}</button>
+            ><Icon name="shield" />{{ r.awaiting }}<span>to approve</span></button>
             <button class="plus" type="button" :aria-label="`Add folder to ${r.name}`" title="Add folder" @click="addFolderTo = r.name">
               <Icon name="plus" /><span>Folder</span>
             </button>
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
             class="person"
             :class="[shown(f), { sel: f.key === chatKey }]"
             type="button"
-            :title="f.name"
+            :title="`${f.name}: ${info(shown(f)).word}`"
             :aria-label="`${f.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. Open chat`"
             @click="openChat(r.name, f)"
           >
@@ -453,9 +453,8 @@ onBeforeUnmount(() => {
           <button class="btn btn-primary" type="button" @click="addingWs = true"><Icon name="plus" />Workspace</button>
         </div>
       </div>
-
-      <p v-if="offline" class="offline" role="status"><Icon name="attn" />Disconnected. This is the last known state.</p>
     </div>
+    <p v-if="offline" class="offline" role="status"><Icon name="attn" />Disconnected. This is the last known state.</p>
 
     <OfficeChat
       v-if="chat"
@@ -477,7 +476,9 @@ onBeforeUnmount(() => {
 .stage { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
 .stage.beside { right: max(44%, 480px); }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.stage.off canvas { opacity: .4; }
+.off canvas { opacity: .4; }
+/* the note takes its own line, so it covers no room sign */
+.off .stage { top: 34px; }
 .over { position: absolute; inset: 0; }
 
 /* room signs */
@@ -499,7 +500,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .held { background: var(--amber); color: var(--on-accent); font-weight: 700; }
 .plus { margin-left: auto; }
 .plus:hover { background: rgba(255, 255, 255, .22); }
-.narrow .plus span { display: none; }
+.narrow .plus span, .narrow .held span { display: none; }
 
 /* people: the button covers the place, its label sits under the feet */
 .person {
@@ -536,9 +537,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .instead p { margin: 0; }
 .instead.none { inset: 0 0 45%; }
 .offline {
-  position: absolute; left: 50%; top: var(--s-6); transform: translateX(-50%); z-index: 3; margin: 0;
-  display: flex; align-items: center; gap: var(--s-3); max-width: calc(100% - 24px); padding: var(--s-3) var(--s-6);
-  border: 1px solid var(--red-line); border-radius: var(--r); background: var(--surface); color: var(--red);
+  position: absolute; inset: 0 0 auto; height: 34px; margin: 0; padding: 0 var(--s-5); font-size: 13px;
+  display: flex; align-items: center; justify-content: center; gap: var(--s-3); white-space: nowrap;
+  border-bottom: 1px solid var(--red-line); background: var(--surface); color: var(--red);
 }
 
 /* top bar */
@@ -552,7 +553,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
 }
 
-@media (max-width: 1500px) {
+.phone-only { display: none; }
+
+@media (max-width: 1239px) {
   .counts .w {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
@@ -560,7 +563,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 @media (max-width: 767px) {
   .counts { flex: 1; justify-content: space-between; gap: var(--s-2); padding-right: var(--s-4); }
   .add-ws { margin: 0; }
-  .add-ws > .btn { width: var(--touch-h); justify-content: center; padding: 0; }
+  .add-ws > .btn { width: 52px; justify-content: center; gap: var(--s-1); padding: 0; }
+  .phone-only { display: block; }
   .add-ws .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* placed from the edge of the screen, not from the small button */
   .add-ws { position: static; }
