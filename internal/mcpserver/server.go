@@ -47,14 +47,15 @@ func NewServer(getenv func(string) string, hc *http.Client) (*mcp.Server, error)
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "relaydeck", Version: "v1"}, nil)
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_folders",
-		Description: "List the folders (agents) in your workspace with their status. You are marked (you). Use these names as the target of notify.",
+		Name: "list_folders",
+		Description: "List the folders (agents) you can message, with their status. You are marked (you). " +
+			"A name like other/folder is in another workspace. Use these names as the target of notify.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		return cl.call(ctx, "list_folders", struct{}{})
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "notify",
-		Description: "Send a message to another folder agent in the same workspace. " +
+		Description: "Send a message to another folder agent, one that list_folders shows. " +
 			"The receiver sees it as a message from an agent, not from the user. It is delivered when the receiver is idle.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in notifyIn) (*mcp.CallToolResult, any, error) {
 		return cl.call(ctx, "notify", notifyArgs(in))

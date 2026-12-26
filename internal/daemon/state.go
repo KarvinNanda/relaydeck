@@ -14,6 +14,14 @@ type State struct {
 	Platform   string           `json:"platform"`
 	Account    Account          `json:"account"`
 	Workspaces []WorkspaceState `json:"workspaces"`
+	Links      []LinkState      `json:"links"`
+}
+
+// LinkState is a pair of workspaces whose agents can message each other.
+type LinkState struct {
+	A   string `json:"a"`
+	B   string `json:"b"`
+	Ask bool   `json:"ask"` // the user approves every message
 }
 
 type WorkspaceState struct {
@@ -33,7 +41,7 @@ type FolderState struct {
 	Screen           string `json:"screen,omitempty"`
 	OnDefaultLogin   bool   `json:"on_default_login"`  // a cswap switch would move this agent
 	Pending          int    `json:"pending"`           // unread: queued, held or nudged
-	AwaitingApproval int    `json:"awaiting_approval"` // held at the hop limit
+	AwaitingApproval int    `json:"awaiting_approval"` // to this folder, waiting for Approve or Reject
 	// ExternalPID is the pid of a claude outside relaydeck that has this
 	// running agent's folder or session open (#89), 0 when none.
 	ExternalPID int `json:"external_pid,omitempty"`
@@ -44,15 +52,20 @@ type FolderState struct {
 func (d *Daemon) State() State {
 	d.cfgMu.Lock()
 	wss := cloneWorkspaces(d.cfg.Workspaces)
+	links := make([]LinkState, len(d.cfg.Links))
+	for i, l := range d.cfg.Links {
+		links[i] = LinkState{A: l.Between[0], B: l.Between[1], Ask: !l.SkipApproval}
+	}
 	d.cfgMu.Unlock()
 
 	acct := d.account()
 	windows := d.opts.GOOS == "windows"
-	st := State{Platform: d.opts.GOOS, Account: acct, Workspaces: make([]WorkspaceState, 0, len(wss))}
+	st := State{Platform: d.opts.GOOS, Account: acct, Workspaces: make([]WorkspaceState, 0, len(wss)), Links: links}
 	for _, w := range wss {
 		awaiting := map[string]int{}
 		for _, m := range d.router.Timeline(w.Name) {
-			if m.State == notify.StateAwaitingApproval {
+			// The timeline also has what this workspace sent to others.
+			if m.State == notify.StateAwaitingApproval && m.Workspace == w.Name {
 				awaiting[m.To]++
 			}
 		}
@@ -113,7 +126,7 @@ func (d *Daemon) Messages(ws string) ([]notify.Message, error) {
 	return msgs, nil
 }
 
-// Approve releases a message held at the hop limit. The user asked for it
+// Approve releases a message that waits for the user. The user asked for it
 // to be delivered, so a user stop of the target no longer holds it.
 func (d *Daemon) Approve(id string) error {
 	if err := d.router.Approve(id); err != nil {
@@ -130,7 +143,7 @@ func (d *Daemon) Approve(id string) error {
 	return nil
 }
 
-// Reject drops a message held at the hop limit.
+// Reject drops a message that waits for the user.
 func (d *Daemon) Reject(id string) error { return d.router.Reject(id) }
 
 // DeliverNow lets the next delivery to this folder skip the draft check once.

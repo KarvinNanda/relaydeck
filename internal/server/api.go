@@ -51,6 +51,8 @@ func (a *api) routes() http.Handler {
 	m.HandleFunc("DELETE /api/workspaces/{ws}", a.removeWorkspace)
 	m.HandleFunc("POST /api/workspaces/{ws}/folders", a.addFolder)
 	m.HandleFunc("DELETE /api/workspaces/{ws}/folders/{name}", a.removeFolder)
+	m.HandleFunc("PUT /api/links/{a}/{b}", a.setLink)
+	m.HandleFunc("DELETE /api/links/{a}/{b}", a.removeLink)
 	m.HandleFunc("POST /api/pick-folder", a.pickFolder)
 	m.HandleFunc("GET /api/workspaces/{ws}/folders/{name}/sessions", a.sessions)
 	m.HandleFunc("POST /api/agents/{ws}/{name}/start", a.start)
@@ -281,6 +283,26 @@ func (a *api) attachment(w http.ResponseWriter, r *http.Request) {
 	a.log.Info("attachment saved", "request_id", logx.RequestID(r.Context()),
 		"agent_id", filepath.Base(filepath.Dir(dir)), "ws", ws, "folder", name, "ext", filepath.Ext(p), "bytes", size)
 	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+}
+
+// setLink lets the agents of two workspaces message each other. "ask" is
+// required: a body without it must never mean "do not ask".
+func (a *api) setLink(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Ask *bool `json:"ask"`
+	}
+	if !readBody(w, r, &in, false) {
+		return
+	}
+	if in.Ask == nil {
+		writeError(w, http.StatusBadRequest, "ask must be true or false")
+		return
+	}
+	a.noContent(w, r, a.d.SetLink(r.PathValue("a"), r.PathValue("b"), *in.Ask))
+}
+
+func (a *api) removeLink(w http.ResponseWriter, r *http.Request) {
+	a.noContent(w, r, a.d.RemoveLink(r.PathValue("a"), r.PathValue("b")))
 }
 
 func (a *api) messages(w http.ResponseWriter, r *http.Request) {

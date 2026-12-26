@@ -69,6 +69,22 @@ func (l Link) pair() [2]string {
 	return l.Between
 }
 
+// SetLink adds the link between workspaces a and b, or changes it.
+func (c *Config) SetLink(a, b string, skipApproval bool) {
+	c.RemoveLink(a, b)
+	l := Link{Between: [2]string{a, b}}
+	c.Links = append(c.Links, Link{Between: l.pair(), SkipApproval: skipApproval})
+	slices.SortFunc(c.Links, func(x, y Link) int { p, q := x.pair(), y.pair(); return slices.Compare(p[:], q[:]) })
+}
+
+// RemoveLink removes the link between a and b and reports whether there was one.
+func (c *Config) RemoveLink(a, b string) bool {
+	n := len(c.Links)
+	want := Link{Between: [2]string{a, b}}.pair()
+	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return l.pair() == want })
+	return len(c.Links) < n
+}
+
 // DefaultPath returns os.UserConfigDir()/relaydeck/config.yaml.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()

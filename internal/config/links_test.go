@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,21 @@ func TestARemovedWorkspaceTakesItsLinksAlong(t *testing.T) {
 	// A new workspace with the old name starts without a link.
 	c.SetWorkspaces(append(c.Workspaces, Workspace{Name: "shop"}))
 	if len(c.Links) != 1 {
+		t.Fatalf("%+v", c.Links)
+	}
+}
+
+func TestSetAndRemoveLink(t *testing.T) {
+	c := linkConfig()
+	c.SetLink("tools", "shop", true)
+	c.SetLink("shop", "blog", false)
+	c.SetLink("shop", "tools", false) // changes the first one
+	c.SetLink("tools", "blog", true)
+	want := []Link{{Between: [2]string{"blog", "shop"}}, {Between: [2]string{"blog", "tools"}, SkipApproval: true}, {Between: [2]string{"shop", "tools"}}}
+	if !slices.Equal(c.Links, want) {
+		t.Fatalf("%+v", c.Links)
+	}
+	if !c.RemoveLink("shop", "blog") || c.RemoveLink("shop", "blog") || len(c.Links) != 2 {
 		t.Fatalf("%+v", c.Links)
 	}
 }
