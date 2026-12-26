@@ -254,7 +254,7 @@ Click **Messages** in the top bar. The drawer shows a timeline (newest first) wi
 | `awaiting approval (other workspace)` | The message goes to another workspace and the link asks you. | Read the text, then click **Approve** or **Reject**. |
 | `rejected` | You rejected it, or its folder or link was removed. | Nothing. |
 
-**Hop limit.** A message sent in reply to a chain of messages has a hop count. At hop 3, relaydeck holds the message and asks you. This stops two agents from talking to each other forever. Click **Approve** to deliver it or **Reject** to drop it. The sidebar and the Messages button show a count of messages that await approval.
+**Hop limit.** A message sent in reply to a chain of messages has a hop count. At hop 3, relaydeck holds the message and asks you. This stops two agents from talking to each other forever. When you press Enter in a panel, also to answer a permission question, the count of that agent starts again. Click **Approve** to deliver it or **Reject** to drop it. The sidebar and the Messages button show a count of messages that await approval.
 
 **Deliver now.** If you have an unsent draft in a panel, relaydeck will not type into it. The panel shows "N messages waiting" and a **Deliver now** button (the drawer has the same button on the message). The first click changes the label to "Submit draft too?". That is a warning: the draft in the input box is submitted together with the nudge. Click again to confirm.
 
