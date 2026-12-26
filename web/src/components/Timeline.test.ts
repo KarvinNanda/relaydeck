@@ -10,7 +10,7 @@ import Timeline from './Timeline.vue'
 const created = new Date(2026, 10, 17, 10, 42, 5).toISOString()
 
 function msg(id: string, state: MessageState, extra: Partial<Message> = {}): Message {
-  return { id, workspace: 'w', from: 'be', to: 'fe-admin', body: 'API is up on :8080', hop: 1, created, state, ...extra }
+  return { id, workspace: 'w', from_workspace: 'w', from: 'be', to: 'fe-admin', body: 'API is up on :8080', hop: 1, created, state, ...extra }
 }
 
 async function setup(
@@ -192,6 +192,25 @@ describe('Timeline', () => {
   it('names the real hop of a message held past the limit', async () => {
     const { w } = await setup([msg('m1', 'awaiting_approval', { hop: 5 })])
     expect(rows(w)[0].find('.st').text()).toBe('awaiting approval (hop 5)')
+  })
+
+  it('a waiting message of another workspace shows its whole text and hides nothing', async () => {
+    const long = `${'a'.repeat(200)}\nend \u202Eevil\u200B`
+    const { w } = await setup([
+      msg('own', 'awaiting_approval', { hop: 3, body: long }),
+      msg('m1', 'awaiting_approval', { from_workspace: 'shop', body: long }),
+    ])
+    const [other, own] = rows(w)
+    expect(other.find('.route').text()).toBe('shop/be -> w/fe-admin')
+    expect(other.find('.st').text()).toBe('awaiting approval (other workspace)')
+    expect(other.find('.body').element.textContent).toBe(`${'a'.repeat(200)}\nend [U+202E]evil[U+200B]`)
+    expect(other.find('.exp').exists()).toBe(false) // it cannot be folded
+    expect(own.find('.body').text()).toHaveLength(121)
+  })
+
+  it('the third message of a chain between workspaces names its hop', async () => {
+    const { w } = await setup([msg('m1', 'awaiting_approval', { from_workspace: 'shop', hop: 3 })])
+    expect(rows(w)[0].find('.st').text()).toBe('awaiting approval (hop 3)')
   })
 
   it('other states have no actions', async () => {

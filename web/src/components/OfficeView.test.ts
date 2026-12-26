@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { strictContext } from '../office/draw/strict-context'
+import { createWorld } from '../office/world'
 import { doneStore } from '../stores/done'
 import { folderKey } from '../stores/keys'
 import { panelStore } from '../stores/panels'
@@ -9,6 +10,8 @@ import { prefs } from '../stores/prefs'
 import { store } from '../stores/state'
 import type { DaemonEvent, FolderState, Message, State } from '../types'
 import OfficeView from './OfficeView.vue'
+
+vi.mock('../office/world', { spy: true })
 
 // Like the real panel: its buttons are disabled while a request runs.
 const acting = ref(false)
@@ -41,6 +44,7 @@ function office(...rooms: [string, FolderState[]][]): State {
   return {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: rooms.map(([name, folders]) => ({ name, folders })),
   }
 }
@@ -318,7 +322,7 @@ describe('chat', () => {
 describe('messages', () => {
   const message = (id: string, state: Message['state']): DaemonEvent => ({
     type: 'message', ws: 'one', folder: 'web',
-    message: { id, workspace: 'one', from: 'api', to: 'web', body: 'secret', hop: 0, created: new Date().toISOString(), state },
+    message: { id, workspace: 'one', from_workspace: 'one', from: 'api', to: 'web', body: 'secret', hop: 0, created: new Date().toISOString(), state },
   })
   const bubbles = () => w!.findAll('.bubble').filter((b) => !(b.element as HTMLElement).hidden).map((b) => b.text())
 
@@ -333,10 +337,27 @@ describe('messages', () => {
   })
 })
 
+describe('messages between workspaces', () => {
+  const message = (state: Message['state']): DaemonEvent => ({
+    type: 'message', ws: 'two', folder: 'api',
+    message: { id: 'x', workspace: 'two', from_workspace: 'one', from: 'api', to: 'api', body: '', hop: 1, created: new Date().toISOString(), state },
+  })
+
+  it('fly from room to room, stop while they wait, and name the workspace', async () => {
+    await open(office(['one', [folder('api', 'busy')]], ['two', [folder('api', 'busy')]]))
+    const fly = vi.spyOn(vi.mocked(createWorld).mock.results.at(-1)!.value, 'fly')
+    emitEvent(message('awaiting_approval'))
+    expect(fly).toHaveBeenLastCalledWith(folderKey('one', 'api'), folderKey('two', 'api'), true)
+    emitEvent(message('delivered'))
+    await run(0.2)
+    expect(w!.findAll('.bubble').filter((b) => !(b.element as HTMLElement).hidden).map((b) => b.text())).toEqual(['from one/api'])
+  })
+})
+
 describe('messages nobody could see', () => {
   const message = (id: string): DaemonEvent => ({
     type: 'message', ws: 'one', folder: 'web',
-    message: { id, workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
+    message: { id, workspace: 'one', from_workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
   })
 
   it('are not replayed when the page comes back', async () => {
@@ -382,7 +403,7 @@ describe('the animation', () => {
     drawn = 0
     emitEvent({
       type: 'message', ws: 'one', folder: 'web',
-      message: { id: 'm', workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'queued' },
+      message: { id: 'm', workspace: 'one', from_workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'queued' },
     })
     await run(0.4)
     expect(drawn / 2).toBeGreaterThan(20)
@@ -421,7 +442,7 @@ describe('the animation', () => {
     expect(await run(0.3)).toBe(0)
     emitEvent({
       type: 'message', ws: 'one', folder: 'web',
-      message: { id: 'm', workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
+      message: { id: 'm', workspace: 'one', from_workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
     })
     expect(await run(2.5)).toBeGreaterThan(0)
     expect(await run(0.3)).toBe(0)

@@ -42,9 +42,10 @@ export function accountError(s: string): string {
 // Modal form that adds a folder to a workspace: name, path (typed or picked
 // with the native folder dialog), account (hidden on windows) and
 // permission mode.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { api, ApiError } from '../api'
 import { store } from '../stores/state'
+import { useModal } from '../modal'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ ws: string }>()
@@ -59,10 +60,7 @@ const serverError = ref('')
 
 const box = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
-let returnFocus: HTMLElement | null = null
-// The page behind the dialog must not scroll on a phone, where the page is
-// taller than the screen. The old value is put back on close.
-let bodyOverflow: string | null = null
+const { trap } = useModal(box, () => nameInput.value)
 
 const windows = computed(() => store.state.data?.platform === 'windows')
 
@@ -126,33 +124,6 @@ async function submit(): Promise<void> {
     sending.value = false
   }
 }
-
-// Keep Tab inside the dialog while it is open.
-function trap(ev: KeyboardEvent): void {
-  if (ev.key !== 'Tab' || !box.value) return
-  const items = [...box.value.querySelectorAll<HTMLElement>('input, select, button')].filter((el) => !el.hasAttribute('disabled'))
-  if (items.length === 0) return
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (ev.shiftKey && document.activeElement === first) {
-    ev.preventDefault()
-    last.focus()
-  } else if (!ev.shiftKey && document.activeElement === last) {
-    ev.preventDefault()
-    first.focus()
-  }
-}
-
-onMounted(() => {
-  returnFocus = document.activeElement as HTMLElement | null
-  bodyOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
-  nameInput.value?.focus()
-})
-onBeforeUnmount(() => {
-  if (bodyOverflow !== null) document.body.style.overflow = bodyOverflow
-  returnFocus?.focus?.()
-})
 </script>
 
 <template>

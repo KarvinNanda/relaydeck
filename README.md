@@ -6,6 +6,8 @@ relaydeck is a local web app that runs several Claude Code agents at once, one p
 
 Example: you tell the backend agent "when you are running, tell fe-admin and fe-customer". The agent calls a tool, and relaydeck delivers the message to the agents of those folders, starting them if needed.
 
+Agents reach the folders of their own workspace. You can link two workspaces, and then you approve each message between them, or allow that pair (see [the guide](docs/guide.md#messages-between-workspaces)).
+
 relaydeck runs on macOS, Linux and Windows. Clone it, build it once, and run `relaydeck serve`.
 
 Status: the daemon, agent messaging and the web UI are built. Verified end to end on macOS: agents messaging each other, auto-start, nudge and resume with Claude Code 2.1.327; image drop and copy and paste keys with 2.1.328. Linux and Windows builds and tests run in CI on every change. The manual Windows checklist ([#34](https://github.com/KarvinNanda/relaydeck/issues/34)) was run on a real Windows machine with native Claude Code and closed on 2026-11-22.
@@ -26,7 +28,7 @@ The buttons in the top bar switch between two views of the same agents. The brow
 | Cheers, then a check mark on the name | finished, and you have not looked at its terminal yet |
 | Plays, eats or talks in the lounge | is idle |
 | Sleeps | is stopped |
-| A light travels between two people | one agent sent the other a message |
+| A light travels between two people | one agent sent the other a message, also from room to room |
 
 Click a person to open the real terminal of that agent, as a popup, at the side or full size. A stopped agent offers Resume or New session. You can add workspaces and folders there too.
 

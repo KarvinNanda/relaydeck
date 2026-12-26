@@ -34,6 +34,7 @@ beforeEach(() => {
   store.state.data = {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: [
       {
         name: 'game-lounge',

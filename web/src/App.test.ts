@@ -30,6 +30,7 @@ describe('App', () => {
     store.state.data = {
       platform: 'darwin',
       account: { cswap: false, known: false, default: '' },
+      links: [],
       workspaces: [{ name: 'game-lounge', folders: [] }],
     }
     const w = mount(App)
@@ -77,6 +78,7 @@ describe('App', () => {
     store.state.data = {
       platform: 'darwin',
       account: { cswap: false, known: false, default: '' },
+      links: [],
       workspaces: [
         {
           name: 'w',
@@ -97,6 +99,7 @@ describe('App', () => {
     store.state.data = {
       platform: 'darwin',
       account: { cswap: false, known: false, default: '' },
+      links: [],
       workspaces: [{ name: 'w', folders: [{ name: 'a', ...f }] }],
     }
     panelStore.openPanel('w', 'gone')
@@ -104,7 +107,7 @@ describe('App', () => {
     const w = mount(App)
     expect(panelStore.panels).toEqual([])
     panelStore.openPanel('w', 'a')
-    store.state.data = { ...store.state.data, workspaces: [] }
+    store.state.data = { ...store.state.data, workspaces: [], links: [] }
     await nextTick()
     expect(panelStore.panels).toEqual([])
     w.unmount()
@@ -135,7 +138,7 @@ describe('App', () => {
 
   it('a file dropped outside any panel never opens in the tab', () => {
     store.state.connection = 'connected'
-    store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [] }
+    store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [], links: [] }
     const w = mount(App, { attachTo: document.body })
     for (const type of ['dragover', 'drop']) {
       const ev = new Event(type, { bubbles: true, cancelable: true })
@@ -149,7 +152,7 @@ describe('App', () => {
   describe('sidebar width', () => {
     function frame() {
       store.state.connection = 'connected'
-      store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [] }
+      store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [], links: [] }
       return mount(App, { attachTo: document.body })
     }
     const cols = (w: ReturnType<typeof mount>) => (w.find('.app').element as HTMLElement).style.gridTemplateColumns
@@ -225,7 +228,7 @@ describe('App', () => {
   describe('sidebar drag that loses the pointer (#78)', () => {
     function frame() {
       store.state.connection = 'connected'
-      store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [] }
+      store.state.data = { platform: 'darwin', account: { cswap: false, known: false, default: '' }, workspaces: [], links: [] }
       return mount(App, { attachTo: document.body })
     }
     function fire(el: HTMLElement, type: string, clientX: number, buttons: number) {
@@ -264,6 +267,7 @@ describe('App', () => {
       return {
         platform: 'darwin',
         account: { cswap: false, known: false, default: '' },
+        links: [],
         workspaces: [
           { name: 'one', folders: [folder('x', a)] },
           { name: 'two', folders: [folder('y', b)] },

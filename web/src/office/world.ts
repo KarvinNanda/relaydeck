@@ -75,7 +75,7 @@ export interface World {
   readonly hurry: boolean
   sync(rooms: readonly RoomInput[], plan: Plan, snap?: boolean): void
   step(dt: number): void
-  fly(from: string, to: string): boolean
+  fly(from: string, to: string, stop?: boolean): boolean
   say(key: string, text: string): void
   mate(p: Person): Person | null
   deskOf(p: Person): Cell
@@ -284,7 +284,8 @@ export function createWorld({ random = Math.random, still = false }: WorldOption
 
   // fly sends a capsule through the tubes. It returns false when there is
   // nothing to show: an unknown folder (removed meanwhile) or a still picture.
-  function fly(fromKey: string, toKey: string): boolean {
+  // stop: the capsule ends in the tube over the target and does not reach it.
+  function fly(fromKey: string, toKey: string, stop = false): boolean {
     const from = byKey.get(fromKey)
     const to = byKey.get(toKey)
     if (!plan || !from || !to || from === to || still) return false
@@ -297,7 +298,8 @@ export function createWorld({ random = Math.random, still = false }: WorldOption
       { x: from.x, y: a },
     ]
     if (Math.abs(a - b) > 2) path.push({ x: plan.shaft / 2, y: a }, { x: plan.shaft / 2, y: b })
-    path.push({ x: target.x, y: b }, { x: target.x, y: target.y - up })
+    path.push({ x: target.x, y: b })
+    if (!stop) path.push({ x: target.x, y: target.y - up })
     let length = 0
     for (let i = 1; i < path.length; i++) length += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)
     capsules.push({ path, length, at: 0 })

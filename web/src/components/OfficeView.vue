@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { store } from '../stores/state'
 import { prefs, type ChatSize } from '../stores/prefs'
 import { doneStore } from '../stores/done'
+import { sender } from '../stores/messages'
 import { folderKey } from '../stores/keys'
 import { createCourier } from '../office/courier'
 import { CHAR_W, MIN_SCALE, planOffice, splitName } from '../office/layout'
@@ -340,8 +341,9 @@ const stopEvents = store.onEvent((e) => {
   const what = courier.handle(e.message)
   if (!running.value) return
   const to = folderKey(e.ws, e.message.to)
-  if (what === 'fly') world.fly(folderKey(e.ws, e.message.from), to)
-  if (what === 'say') world.say(to, `from ${e.message.from}`)
+  // a message that waits for the user stops at the room, before the person
+  if (what === 'fly') world.fly(folderKey(e.message.from_workspace, e.message.from), to, e.message.state === 'awaiting_approval')
+  if (what === 'say') world.say(to, `from ${sender(e.message)}`)
   wake()
 })
 

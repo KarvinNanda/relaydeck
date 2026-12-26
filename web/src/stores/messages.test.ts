@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { ApiError } from '../api'
 import type { DaemonEvent, Message, MessageState, WorkspaceState } from '../types'
-import { acquireMessages, createMessages, type MessagesDeps } from './messages'
+import { acquireMessages, createMessages, receiver, sender, type MessagesDeps } from './messages'
 
 function msg(id: string, state: MessageState, extra: Partial<Message> = {}): Message {
-  return { id, workspace: 'w', from: 'a', to: 'b', body: `body ${id}`, hop: 1, created: '2026-11-17T10:00:00Z', state, ...extra }
+  return { id, workspace: 'w', from_workspace: 'w', from: 'a', to: 'b', body: `body ${id}`, hop: 1, created: '2026-11-17T10:00:00Z', state, ...extra }
 }
 
 // rig builds a messages store on a fake state store and a fake API. answers
@@ -76,8 +76,19 @@ describe('messages store', () => {
     m.start()
     gets[0].resolve({ messages: [] })
     await flush()
-    emit(msg('9', 'queued', { workspace: 'other' }))
+    emit(msg('9', 'queued', { workspace: 'other', from_workspace: 'other' }))
     expect(m.newestFirst.value).toEqual([])
+  })
+
+  it('shows a message between two workspaces in both of them', async () => {
+    const { m, gets, emit } = rig()
+    m.start()
+    gets[0].resolve({ messages: [] })
+    await flush()
+    emit(msg('out', 'queued', { workspace: 'other' }))
+    emit(msg('in', 'queued', { from_workspace: 'other' }))
+    expect(m.newestFirst.value.map((x) => x.id)).toEqual(['in', 'out'])
+    expect(m.newestFirst.value.map((x) => [sender(x), receiver(x)])).toEqual([['other/a', 'w/b'], ['w/a', 'other/b']])
   })
 
   it('keeps events that arrive while a load is in flight', async () => {
