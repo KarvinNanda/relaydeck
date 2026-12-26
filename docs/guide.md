@@ -193,6 +193,20 @@ Open up to 4 panels. The **Layout** buttons in the top bar (icons for 1, 2, 3 or
 
 The **A−** and **A+** buttons in the top bar make the terminal text smaller or bigger (10 to 16 px, default 12) in every panel. A smaller size shows more rows and columns. The browser remembers the size.
 
+### The Office view
+
+**Office** in the top bar shows the same agents as people in an office. Each workspace is a room. **Panels** brings the terminals back, with the panels you had open.
+
+- A person works at a desk while the agent works, waves when it needs you, and goes to the lounge when it is idle. A stopped agent sleeps. When the lounge is full, the others rest at their own desk.
+- **done** (a check mark) means the agent finished and you have not seen its terminal since. It goes away when you open the terminal, and also when you reload the page. If the terminal is on screen when the agent finishes, there is no **done**.
+- Click a person to open the terminal. **Popup**, **Side** and **Full** set its size, and the browser remembers it. With **Side**, click another person to switch.
+- Esc goes to the agent, because Esc interrupts Claude Code. Close the chat with the x button or, with Popup, with a click next to it. Only the chat of a stopped agent closes with Esc.
+- An amber badge on a room counts messages that wait for your approval. Click it to open the Messages drawer.
+- Add a folder with the button on the room, and a workspace with the button in the top bar. To remove one, use **Panels**.
+- If all people do not fit on a small screen, the Office says so and offers **Panels**.
+
+If your system asks for less motion, people do not move. They change place at once.
+
 ### See progress from another tab
 
 While you work in another browser tab, the relaydeck tab shows what your agents do, over every workspace:
@@ -313,7 +327,7 @@ Shift+Enter or Ctrl+Enter starts a new line in the input box instead of sending 
 - The message queue is lost on a daemon restart. Persisting it is planned.
 - No rename for workspaces and folders. Remove the folder and add it again under the new name, or edit `config.yaml` by hand and restart.
 - Automatic delivery reads the terminal screen. It is validated on Claude Code 2.1.326 and 2.1.327. A new Claude Code layout makes delivery wait, not misfire. **Deliver now** is the way out.
-- The 4 panel limit is enforced in the browser only.
+- The 4 panel limit is enforced in the browser only. A chat in the Office view does not count.
 - A multi-agent chain needs an instruction from you in each agent.
 - The daemon keeps the newest 500 finished messages per workspace.
 - Windows had one manual run on a real machine (the checklist in [#34](https://github.com/KarvinNanda/relaydeck/issues/34)); Windows builds and tests run in CI on every change. cswap accounts are untested. Safari was not tested.
