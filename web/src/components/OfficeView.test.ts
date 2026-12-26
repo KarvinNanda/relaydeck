@@ -1,0 +1,433 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { defineComponent, h, nextTick } from 'vue'
+import { strictContext } from '../office/draw/strict-context'
+import { doneStore } from '../stores/done'
+import { folderKey } from '../stores/keys'
+import { panelStore } from '../stores/panels'
+import { prefs } from '../stores/prefs'
+import { store } from '../stores/state'
+import type { DaemonEvent, FolderState, Message, State } from '../types'
+import OfficeView from './OfficeView.vue'
+
+// The real terminal needs a socket. The stub keeps what the chat looks for.
+const TerminalStub = defineComponent({
+  name: 'TerminalPanel',
+  props: ['ws', 'folder', 'showMaximize'],
+  emits: ['close'],
+  setup(props, { emit }) {
+    const stopped = () =>
+      store.state.data?.workspaces.find((w) => w.name === props.ws)?.folders.find((f) => f.name === props.folder)
+        ?.status === 'stopped'
+    return () =>
+      h('div', { class: 'pane' }, [
+        h('button', { class: 'x', onClick: () => emit('close') }),
+        stopped()
+          ? h('div', { class: 'stopped' }, [h('button', { class: 'btn btn-primary resume' })])
+          : h('textarea', { class: 'term' }),
+      ])
+  },
+})
+
+function folder(name: string, status: FolderState['status'], x: Partial<FolderState> = {}): FolderState {
+  return {
+    name, status, path: `/x/${name}`, permission_mode: 'auto', on_default_login: false, pending: 0, awaiting_approval: 0, ...x,
+  }
+}
+function office(...rooms: [string, FolderState[]][]): State {
+  return {
+    platform: 'darwin',
+    account: { cswap: false, known: false, default: '' },
+    workspaces: rooms.map(([name, folders]) => ({ name, folders })),
+  }
+}
+
+let size = { w: 1280, h: 760 }
+let resize: () => void = () => {}
+let frames: FrameRequestCallback[] = []
+let clock = 0
+let emitEvent: (e: DaemonEvent) => void = () => {}
+let w: VueWrapper | null = null
+let refresh: ReturnType<typeof vi.spyOn>
+
+// run lets the animation go on for some seconds.
+async function run(seconds: number): Promise<number> {
+  let n = 0
+  for (const end = clock + seconds * 1000; clock < end; ) {
+    clock += 1000 / 60
+    const due = frames
+    frames = []
+    due.forEach((f) => f(clock))
+    n += due.length
+  }
+  await nextTick()
+  return n
+}
+
+beforeEach(() => {
+  size = { w: 1280, h: 760 }
+  frames = []
+  clock = 0
+  localStorage.clear()
+  Object.assign(prefs, { view: 'office', chatSize: 'popup' })
+  document.body.innerHTML = '<div id="layout-slot"></div>'
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    // the stage next to a Side chat is smaller
+    return this.classList.contains('beside') ? size.w - Math.max(size.w * 0.44, 480) : size.w
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => size.h)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => strictContext()) as never)
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
+  vi.stubGlobal('cancelAnimationFrame', () => (frames = []))
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: () => void) {
+      resize = cb
+    }
+    observe() {}
+    disconnect() {}
+  })
+  vi.spyOn(store, 'onEvent').mockImplementation((fn) => {
+    emitEvent = fn
+    return () => (emitEvent = () => {})
+  })
+  refresh = vi.spyOn(store, 'refresh').mockResolvedValue()
+  store.state.connection = 'connected'
+  store.ui.workspace = null
+  store.ui.messagesOpen = false
+})
+afterEach(() => {
+  w?.unmount()
+  w = null
+  store.state.data = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+async function open(data: State): Promise<VueWrapper> {
+  store.state.data = data
+  w = mount(OfficeView, { attachTo: document.body, global: { stubs: { TerminalPanel: TerminalStub, AddFolderDialog: true } } })
+  await flushPromises()
+  return w
+}
+const labels = () => w!.findAll('.person').map((b) => b.attributes('aria-label'))
+const person = (name: string) => w!.find(`.person[aria-label^="${name},"]`)
+const chat = () => w!.find('.chat')
+const TWO = () => office(['one', [folder('api', 'busy'), folder('web', 'idle', { pending: 2 })]], ['two', [folder('api', 'stopped')]])
+
+describe('people and rooms', () => {
+  it('has one button per person with name, status and unread messages, in workspace and folder order', async () => {
+    await open(TWO())
+    expect(labels()).toEqual(['api, working. Open chat', 'web, idle, 2 waiting. Open chat', 'api, stopped. Open chat'])
+    expect(w!.findAll('section h2').map((x) => x.text())).toEqual(['one', 'two'])
+    expect(document.querySelector('.counts')!.textContent).toContain('1working')
+  })
+
+  it('the label follows the state at once, also while the person still walks', async () => {
+    await open(TWO())
+    store.state.data!.workspaces[0].folders[1].status = 'attention'
+    await nextTick()
+    expect(labels()[1]).toBe('web, needs you, 2 waiting. Open chat')
+  })
+
+  it('an open trust dialog needs you', async () => {
+    await open(office(['one', [folder('api', 'starting', { screen: 'trust' })]]))
+    expect(labels()).toEqual(['api, needs you. Open chat'])
+  })
+
+  it('done shows until the user opens the chat', async () => {
+    vi.spyOn(doneStore, 'has').mockImplementation((_ws, f) => f === 'web')
+    await open(TWO())
+    expect(labels()[1]).toBe('web, done, 2 waiting. Open chat')
+  })
+
+  it('shows names as text, never as HTML', async () => {
+    await open(office(['one', [folder('<img src=x>', 'busy')]]))
+    expect(w!.find('.person img').exists()).toBe(false)
+    expect(w!.find('.person').attributes('title')).toBe('<img src=x>')
+  })
+
+  it('a workspace without folders offers to add one, and no workspace at all too', async () => {
+    await open(office(['one', []]))
+    await w!.find('.empty-room').trigger('click')
+    expect(w!.findComponent({ name: 'AddFolderDialog' }).props('ws')).toBe('one')
+    store.state.data = office()
+    await flushPromises()
+    await w!.find('.none button').trigger('click')
+    expect(document.querySelector('#new-ws')).not.toBeNull()
+  })
+
+  it('too many folders for this screen: a text and a way to Panels', async () => {
+    size = { w: 375, h: 600 }
+    await open(office(['one', Array.from({ length: 40 }, (_, i) => folder(`f${i}`, 'busy'))]))
+    expect(w!.text()).toContain('Too many folders for the office on this screen.')
+    expect(frames).toHaveLength(0)
+    await w!.find('.instead button').trigger('click')
+    expect(prefs.view).toBe('panels')
+  })
+
+  it('a browser without a canvas gets a text and a way to Panels', async () => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null as never)
+    await open(TWO())
+    expect(w!.text()).toContain('This browser cannot draw the office.')
+  })
+})
+
+describe('approvals', () => {
+  it('the count on the room sign opens the drawer of that workspace', async () => {
+    await open(office(['one', [folder('api', 'busy')]], ['two', [folder('web', 'busy', { awaiting_approval: 3 })]]))
+    expect(w!.findAll('.held')).toHaveLength(1)
+    await w!.find('.held').trigger('click')
+    expect(store.ui.workspace).toBe('two')
+    expect(store.ui.messagesOpen).toBe(true)
+  })
+})
+
+describe('chat', () => {
+  it('a click opens the terminal, makes the workspace active and leaves the panels alone', async () => {
+    await open(TWO())
+    await w!.findAll('.person')[2].trigger('click')
+    const t = w!.findComponent({ name: 'TerminalPanel' })
+    expect(t.props()).toMatchObject({ ws: 'two', folder: 'api', showMaximize: false })
+    expect(store.ui.workspace).toBe('two')
+    expect(panelStore.panels).toHaveLength(0)
+  })
+
+  it('a stopped agent: the keyboard goes to Resume, and Esc closes the chat and returns to the person', async () => {
+    await open(TWO())
+    const b = w!.findAll('.person')[2]
+    await b.trigger('click')
+    await flushPromises()
+    expect(document.activeElement!.className).toContain('resume')
+    await w!.find('.resume').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(chat().exists()).toBe(false)
+    expect(document.activeElement).toBe(b.element)
+  })
+
+  it('Esc never closes the chat of a running agent, the close button does', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    await w!.find('.term').trigger('keydown', { key: 'Escape' })
+    expect(chat().exists()).toBe(true)
+    await w!.find('.x').trigger('click')
+    await flushPromises()
+    expect(chat().exists()).toBe(false)
+  })
+
+  it('Esc first closes a session list that is open', async () => {
+    await open(TWO())
+    await w!.findAll('.person')[2].trigger('click')
+    const pop = document.createElement('div')
+    pop.className = 'pop-wrap'
+    chat().element.append(pop)
+    await w!.find('.resume').trigger('keydown', { key: 'Escape' })
+    expect(chat().exists()).toBe(true)
+  })
+
+  it('Popup: the office behind it is inert and a click there closes the chat', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    expect(w!.find('.over').attributes('inert')).toBeDefined()
+    await w!.find('.scrim').trigger('click')
+    expect(chat().exists()).toBe(false)
+    expect(w!.find('.over').attributes('inert')).toBeUndefined()
+  })
+
+  it('Side: a click on another person switches the chat', async () => {
+    prefs.chatSize = 'side'
+    await open(TWO())
+    await person('api').trigger('click')
+    expect(w!.find('.over').attributes('inert')).toBeUndefined()
+    await person('web').trigger('click')
+    expect(w!.findComponent({ name: 'TerminalPanel' }).props('folder')).toBe('web')
+  })
+
+  it.each([
+    [1280, 'side', 'side'],
+    [960, 'side', 'side'],
+    [959, 'side', 'popup'],
+    [768, 'popup', 'popup'],
+    [767, 'popup', 'full'],
+    [767, 'side', 'full'],
+  ] as const)('at %i px the choice %s gives %s', async (width, choice, want) => {
+    size = { w: width, h: 760 }
+    prefs.chatSize = choice
+    await open(TWO())
+    await person('api').trigger('click')
+    expect(chat().classes()).toContain(want)
+    expect(w!.find('.bar').exists()).toBe(width >= 768)
+    expect(prefs.chatSize).toBe(choice)
+  })
+
+  it('keeps the chosen size', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    await w!.findAll('.seg button')[2].trigger('click')
+    expect(prefs.chatSize).toBe('full')
+    expect(chat().classes()).toContain('full')
+  })
+
+  it('tells the done rule which terminal is on screen, and nothing after it closes', async () => {
+    const show = vi.spyOn(doneStore, 'show')
+    await open(TWO())
+    await person('api').trigger('click')
+    expect(show).toHaveBeenLastCalledWith('office', [folderKey('one', 'api')])
+    w!.unmount()
+    w = null
+    expect(show).toHaveBeenLastCalledWith('office', [])
+  })
+
+  it('a folder removed in another tab closes its chat, another folder does not', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    store.state.data = office(['one', [folder('api', 'busy')]])
+    await flushPromises()
+    expect(chat().exists()).toBe(true)
+    store.state.data = office(['one', [folder('web', 'busy')]])
+    await flushPromises()
+    expect(chat().exists()).toBe(false)
+  })
+})
+
+describe('messages', () => {
+  const message = (id: string, state: Message['state']): DaemonEvent => ({
+    type: 'message', ws: 'one', folder: 'web',
+    message: { id, workspace: 'one', from: 'api', to: 'web', body: 'secret', hop: 0, created: new Date().toISOString(), state },
+  })
+  const bubbles = () => w!.findAll('.bubble').filter((b) => !(b.element as HTMLElement).hidden).map((b) => b.text())
+
+  it('a delivered message shows who it is from for a moment, never its text', async () => {
+    await open(TWO())
+    emitEvent(message('a', 'delivered'))
+    await run(0.2)
+    expect(bubbles()).toEqual(['from api'])
+    await run(2)
+    expect(bubbles()).toEqual([])
+    expect(w!.html()).not.toContain('secret')
+  })
+})
+
+describe('messages nobody could see', () => {
+  const message = (id: string): DaemonEvent => ({
+    type: 'message', ws: 'one', folder: 'web',
+    message: { id, workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
+  })
+
+  it('are not replayed when the page comes back', async () => {
+    await open(TWO())
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    emitEvent(message('a'))
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    await run(0.1)
+    expect(w!.findAll('.bubble').every((b) => (b.element as HTMLElement).hidden)).toBe(true)
+  })
+
+  it('the Office stops listening when it is closed', async () => {
+    await open(TWO())
+    const before = emitEvent
+    w!.unmount()
+    w = null
+    expect(emitEvent).not.toBe(before)
+  })
+})
+
+describe('the animation', () => {
+  it('draws about 30 frames per second, and 60 while a capsule flies', async () => {
+    let drawn = 0
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((() => {
+      const c = strictContext()
+      return new Proxy(c, {
+        get(t, k) {
+          if (k === 'setTransform') drawn++
+          return Reflect.get(t, k)
+        },
+        set: (t, k, v) => Reflect.set(t, k, v),
+      })
+    }) as never)
+    await open(office(['one', [folder('api', 'busy'), folder('web', 'busy')]]))
+    drawn = 0
+    await run(1)
+    expect(drawn / 2).toBeGreaterThan(27) // two setTransform calls per frame
+    expect(drawn / 2).toBeLessThan(32)
+    drawn = 0
+    emitEvent({
+      type: 'message', ws: 'one', folder: 'web',
+      message: { id: 'm', workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'queued' },
+    })
+    await run(0.4)
+    expect(drawn / 2).toBeGreaterThan(20)
+  })
+
+  it('stops on a hidden page, when disconnected and under a Full chat, and goes on after it', async () => {
+    await open(TWO())
+    expect(await run(0.2)).toBeGreaterThan(0)
+
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(await run(0.2)).toBe(0)
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(await run(0.2)).toBeGreaterThan(0)
+
+    store.state.connection = 'disconnected'
+    await flushPromises()
+    expect(await run(0.2)).toBe(0)
+    expect(w!.text()).toContain('Disconnected. This is the last known state.')
+    store.state.connection = 'connected'
+    await flushPromises()
+    expect(await run(0.2)).toBeGreaterThan(0)
+
+    prefs.chatSize = 'full'
+    await person('api').trigger('click')
+    await flushPromises()
+    expect(await run(0.2)).toBe(0)
+  })
+
+  it('reduced motion: no animation, but the bubble of a message still comes and goes', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    await open(TWO())
+    expect(await run(0.3)).toBe(0)
+    emitEvent({
+      type: 'message', ws: 'one', folder: 'web',
+      message: { id: 'm', workspace: 'one', from: 'api', to: 'web', body: '', hop: 0, created: new Date().toISOString(), state: 'delivered' },
+    })
+    expect(await run(2.5)).toBeGreaterThan(0)
+    expect(await run(0.3)).toBe(0)
+  })
+
+  it('leaves nothing running after it is closed', async () => {
+    await open(TWO())
+    w!.unmount()
+    w = null
+    expect(await run(0.3)).toBe(0)
+  })
+
+  it('a new window size moves the people', async () => {
+    await open(TWO())
+    const at = (person('api').element as HTMLElement).style.transform
+    size = { w: 900, h: 500 }
+    resize()
+    await flushPromises()
+    expect((person('api').element as HTMLElement).style.transform).not.toBe(at)
+  })
+})
+
+describe('trust dialog', () => {
+  it('asks for the state every 5 s only while a folder starts or shows the dialog', async () => {
+    vi.useFakeTimers()
+    await open(office(['one', [folder('api', 'starting')]]))
+    vi.advanceTimersByTime(10_500)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    store.state.data = office(['one', [folder('api', 'idle')]])
+    await nextTick()
+    vi.advanceTimersByTime(20_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+})

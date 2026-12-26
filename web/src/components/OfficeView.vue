@@ -1,0 +1,571 @@
+<script setup lang="ts">
+// The Office: every workspace is a room and every folder a person. This
+// component joins the parts: the state goes into the world, the world is
+// drawn on the canvas, and real buttons and headings lie over it. The label
+// of a person comes from the state directly, so it is right even while the
+// person still walks.
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { store } from '../stores/state'
+import { prefs, type ChatSize } from '../stores/prefs'
+import { doneStore } from '../stores/done'
+import { folderKey } from '../stores/keys'
+import { createCourier } from '../office/courier'
+import { CHAR_W, MIN_SCALE, planOffice, splitName } from '../office/layout'
+import { createLooks } from '../office/looks'
+import { shownStatus, type Status } from '../office/status'
+import { createWorld } from '../office/world'
+import { LOUNGE, themeOf } from '../office/draw/furniture'
+import { createPicture, type Picture } from '../office/draw/picture'
+import AddFolderDialog from './AddFolderDialog.vue'
+import AddWorkspaceForm from './AddWorkspaceForm.vue'
+import Icon, { type IconName } from './Icon.vue'
+import OfficeChat from './OfficeChat.vue'
+import { statusInfo } from './StatusBadge.vue'
+
+const PHONE = 768 // under this width the chat is always full
+const SIDE_MIN = 480 // for the chat and for the office next to it
+const TRUST_MS = 5000
+const PANELS = 'Open Panels'
+
+// ---- rooms and people, from the state ----
+
+type Shown = Status | 'done'
+
+interface FolderView {
+  key: string
+  name: string
+  status: Status
+  done: boolean
+  look: number
+  pending: number
+}
+
+const WORDS: Record<Shown, string> = {
+  attention: 'needs you', done: 'done', busy: 'working', starting: 'starting', idle: 'idle', stopped: 'stopped',
+}
+
+function info(s: Shown): { word: string; icon: IconName; cls: string } {
+  if (s === 'done') return { word: WORDS.done, icon: 'check', cls: 'c-done' }
+  const { icon, cls } = statusInfo(s)
+  return { word: WORDS[s], icon, cls }
+}
+
+function localStore(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+const looks = createLooks(localStore())
+const looksVersion = ref(0)
+watch(
+  () => [store.state.data, store.state.connection] as const,
+  ([data, connection]) => {
+    if (!data) return
+    looks.sync(data.workspaces, connection === 'connected')
+    looksVersion.value++
+  },
+  { immediate: true, flush: 'sync' },
+)
+
+const rooms = computed(() => {
+  void looksVersion.value
+  return (store.state.data?.workspaces ?? []).map((ws) => ({
+    name: ws.name,
+    theme: themeOf(looks.room(ws.name)),
+    awaiting: ws.folders.reduce((n, f) => n + f.awaiting_approval, 0),
+    folders: ws.folders.map((f): FolderView => ({
+      key: folderKey(ws.name, f.name),
+      name: f.name,
+      status: shownStatus(f),
+      done: doneStore.has(ws.name, f.name),
+      look: looks.folder(ws.name, f.name),
+      pending: f.pending,
+    })),
+  }))
+})
+
+function shown(f: FolderView): Shown {
+  return f.done && f.status === 'idle' ? 'done' : f.status
+}
+
+const counts = computed(() => {
+  const all = rooms.value.flatMap((r) => r.folders.map(shown))
+  const count = (...s: Shown[]) => all.filter((x) => s.includes(x)).length
+  return [
+    { ...info('attention'), n: count('attention') },
+    { ...info('done'), n: count('done') },
+    { ...info('busy'), n: count('busy', 'starting') },
+    { ...info('idle'), n: count('idle') },
+    { ...info('stopped'), n: count('stopped') },
+  ]
+})
+
+// ---- layout ----
+
+const area = ref<HTMLElement | null>(null)
+const stage = ref<HTMLElement | null>(null)
+const canvas = ref<HTMLCanvasElement | null>(null)
+const areaW = ref(0)
+const box = reactive({ w: 0, h: 0 })
+const phone = computed(() => areaW.value > 0 && areaW.value < PHONE)
+
+function measure(): void {
+  areaW.value = area.value?.clientWidth ?? 0
+  box.w = stage.value?.clientWidth ?? 0
+  box.h = stage.value?.clientHeight ?? 0
+}
+
+// The plan is a new object only when a size or a name changed: the world
+// takes a new plan as a reason to place everybody again.
+const planKey = computed(() =>
+  JSON.stringify([box.w, box.h, phone.value, rooms.value.map((r) => r.folders.map((f) => f.name))]),
+)
+const plan = computed(() => {
+  const [w, h, isPhone, names] = JSON.parse(planKey.value) as [number, number, boolean, string[][]]
+  return w < 50 || h < 50 ? null : planOffice(w, h, names, isPhone)
+})
+const tooMany = computed(() => plan.value !== null && (!plan.value.fits || plan.value.scale < MIN_SCALE))
+
+// A person sits at a desk or in the lounge: the label fits in both places.
+const labelW = computed(() => {
+  const p = plan.value
+  return (room: number) => (p ? Math.min(p.rooms[room].cells[0].w, p.rooms[p.rooms.length - 1].cells[0].w) : 0)
+})
+function lines(room: number, f: FolderView): string[] {
+  const chars = Math.floor((labelW.value(room) - 9 - (f.pending > 0 ? 18 : 0)) / CHAR_W)
+  return splitName(f.name, chars, (plan.value?.band ?? 0) > 25 ? 2 : 1)
+}
+
+function signStyle(i: number): Record<string, string> {
+  const r = plan.value?.rooms[i]
+  if (!r) return {}
+  return { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.head - 2}px` }
+}
+function emptyStyle(i: number): Record<string, string> {
+  const c = plan.value?.rooms[i]?.cells[0]
+  return c ? { left: `${c.x - 70}px`, top: `${c.y - 52}px` } : {}
+}
+
+// ---- chat ----
+
+const chat = ref<{ ws: string; folder: string; from: { x: number; y: number } } | null>(null)
+const chatKey = computed(() => (chat.value ? folderKey(chat.value.ws, chat.value.folder) : ''))
+const sideFits = computed(() => areaW.value - Math.max(areaW.value * 0.44, SIDE_MIN) >= SIDE_MIN)
+const chatSize = computed<ChatSize>(() => {
+  if (phone.value) return 'full'
+  return prefs.chatSize === 'side' && !sideFits.value ? 'popup' : prefs.chatSize
+})
+const covered = computed(() => chat.value !== null && chatSize.value !== 'side')
+
+watch(chatKey, (k) => doneStore.show('office', k ? [k] : []), { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => doneStore.show('office', []))
+
+function openChat(ws: string, f: FolderView): void {
+  const p = world.people.find((x) => x.key === f.key)
+  chat.value = { ws, folder: f.name, from: p ? { x: p.x - box.w / 2, y: p.y - 40 - box.h / 2 } : { x: 0, y: 0 } }
+  store.ui.workspace = ws // the Messages drawer follows, like in the sidebar
+}
+
+async function closeChat(): Promise<void> {
+  const key = chatKey.value
+  chat.value = null
+  await nextTick()
+  buttons.get(key)?.focus({ preventScroll: true })
+}
+
+// Removed in another tab.
+watch(rooms, (list) => {
+  if (chat.value && !list.some((r) => r.folders.some((f) => f.key === chatKey.value))) chat.value = null
+})
+
+// ---- workspace, folder and message controls ----
+
+const addFolderTo = ref<string | null>(null)
+const addingWs = ref(false)
+const addWsBtn = ref<HTMLButtonElement | null>(null)
+async function closeAddWs(): Promise<void> {
+  addingWs.value = false
+  await nextTick()
+  addWsBtn.value?.focus()
+}
+function showMessages(ws: string): void {
+  store.ui.workspace = ws
+  store.ui.messagesOpen = true
+}
+const active = computed(() => store.activeWorkspace()?.name)
+
+// A trust dialog has no event, it only comes with the state.
+const mayAskTrust = computed(() =>
+  (store.state.data?.workspaces ?? []).some((w) =>
+    w.folders.some((f) => f.status === 'starting' || (f.screen === 'trust' && f.status !== 'stopped')),
+  ),
+)
+let trustTimer: ReturnType<typeof setInterval> | undefined
+watch(
+  mayAskTrust,
+  (on) => {
+    clearInterval(trustTimer)
+    trustTimer = on ? setInterval(() => void store.refresh(), TRUST_MS) : undefined
+  },
+  { immediate: true },
+)
+
+// ---- the picture ----
+
+const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const still = ref(motion?.matches ?? false)
+const pageVisible = ref(document.visibilityState !== 'hidden')
+const noCanvas = ref(false)
+const offline = computed(() => store.state.connection === 'disconnected')
+// Nobody sees the picture, or it would show an old state as if it were live.
+const running = computed(
+  () =>
+    pageVisible.value && !offline.value && !tooMany.value && !noCanvas.value && plan.value !== null &&
+    !(chat.value && chatSize.value === 'full'),
+)
+
+let world = createWorld({ still: still.value })
+let picture: Picture | null = null
+let drawnPlan: unknown = null
+let drawnLook = ''
+let frameId = 0
+let last: number | null = null
+const buttons = new Map<string, HTMLElement>() // the button of each person
+const bubbles = new Map<string, HTMLElement>()
+function keep(map: Map<string, HTMLElement>, key: string, el: unknown): void {
+  if (el instanceof HTMLElement) map.set(key, el)
+  else map.delete(key)
+}
+
+// sync brings the new state into the world. When the picture was not running,
+// people are placed directly: a tab that comes back shows the present, not a
+// replay.
+function sync(snap: boolean): void {
+  const p = plan.value
+  if (!p) return
+  world.sync(rooms.value.map((r) => r.folders), p, snap || !running.value)
+  if (!picture) return
+  const look = JSON.stringify(rooms.value.map((r) => [r.theme.color, r.folders.length]))
+  if (drawnPlan !== p || drawnLook !== look) {
+    picture.resize(p, rooms.value.map((r) => ({ theme: r.theme, folders: r.folders.length })), world.seats, dpr())
+    drawnPlan = p
+    drawnLook = look
+  }
+  show(0)
+  wake()
+}
+function dpr(): number {
+  return Math.min(window.devicePixelRatio || 1, 2)
+}
+
+function show(dt: number): void {
+  if (!picture || !world.plan) return
+  picture.draw(world, dt, still.value)
+  place()
+}
+
+// place moves the buttons and bubbles. They follow the people on every frame,
+// so this does not go through Vue.
+function place(): void {
+  const p = world.plan!
+  for (const q of world.people) {
+    const el = buttons.get(q.key)
+    if (el) {
+      const walks = q.path.length > 0
+      const cell = walks ? null : world.spotOf(q)
+      const w = (cell ?? world.deskOf(q)).w
+      const h = cell ? cell.y - cell.top : 80 * p.scale
+      const x = cell ? cell.x : q.x
+      const css =
+        `z-index:${walks ? 0 : 1};width:${Math.round(w - 4)}px;height:${Math.round(h + p.band)}px;` +
+        `padding-top:${Math.round(h + 5)}px;transform:translate(${Math.round(x - w / 2 + 2)}px,${Math.round(q.y - h)}px)`
+      if (el.dataset.at !== css) {
+        el.dataset.at = css
+        el.style.cssText = css
+      }
+    }
+    const b = bubbles.get(q.key)
+    if (!b) continue
+    const text = q.says?.text ?? ''
+    if (b.textContent !== text) b.textContent = text // "from <folder>", as text
+    b.hidden = text === ''
+    if (text === '') continue
+    const bw = b.offsetWidth
+    const bx = Math.max(4, Math.min(p.width - bw - 4, q.x - bw / 2))
+    b.style.transform = `translate(${Math.round(bx)}px,${Math.round(Math.max(2, q.y - 112 * p.scale - 22))}px)`
+  }
+}
+
+// 30 frames per second are enough for people who sit or stroll. A capsule or
+// somebody in a hurry gets 60.
+function frame(now: number): void {
+  frameId = 0
+  const dt = last === null ? 0 : (now - last) / 1000
+  if (last === null || dt >= 1 / (world.hurry ? 60 : 30) - 0.004) {
+    last = now
+    world.step(dt)
+    if (still.value) place()
+    else show(dt)
+  }
+  wake()
+}
+
+// wake asks for the next frame, if there is something to animate. A still
+// picture only waits for its bubbles to go away.
+function wake(): void {
+  const wanted = running.value && picture !== null && (!still.value || world.people.some((p) => p.says))
+  if (wanted && !frameId) frameId = requestAnimationFrame(frame)
+  if (wanted) return
+  cancelAnimationFrame(frameId)
+  frameId = 0
+  last = null
+}
+
+watch(
+  [rooms, plan, () => store.state.connection, running],
+  (_now, [, , wasConnection, wasRunning]) => sync(wasConnection === 'disconnected' || !wasRunning),
+  { flush: 'post' },
+)
+watch(still, (on) => {
+  world = createWorld({ still: on })
+  drawnPlan = null
+  sync(true)
+})
+
+const courier = createCourier()
+const stopEvents = store.onEvent((e) => {
+  if (e.type !== 'message') return
+  const what = courier.handle(e.message)
+  if (!running.value) return
+  const to = folderKey(e.ws, e.message.to)
+  if (what === 'fly') world.fly(folderKey(e.ws, e.message.from), to)
+  if (what === 'say') world.say(to, `from ${e.message.from}`)
+  wake()
+})
+
+// ---- life cycle ----
+
+let ro: ResizeObserver | null = null
+const onMotion = () => (still.value = motion?.matches ?? false)
+const onVisibility = () => (pageVisible.value = document.visibilityState !== 'hidden')
+
+onMounted(() => {
+  picture = canvas.value ? createPicture(canvas.value) : null
+  noCanvas.value = picture === null
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(measure)
+    ro.observe(area.value!)
+    ro.observe(stage.value!)
+  }
+  motion?.addEventListener('change', onMotion)
+  document.addEventListener('visibilitychange', onVisibility)
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  motion?.removeEventListener('change', onMotion)
+  document.removeEventListener('visibilitychange', onVisibility)
+  stopEvents()
+  clearInterval(trustTimer)
+  cancelAnimationFrame(frameId)
+})
+</script>
+
+<template>
+  <div ref="area" class="office">
+    <Teleport defer to="#layout-slot">
+      <ul class="counts" aria-label="Agents">
+        <li v-for="c in counts" :key="c.word" :class="{ zero: c.n === 0 }" :title="c.word">
+          <Icon :name="c.icon" :class="c.cls" /><b>{{ c.n }}</b><span class="w">{{ c.word }}</span>
+        </li>
+      </ul>
+      <div class="add-ws" @keydown.esc="closeAddWs">
+        <button ref="addWsBtn" class="btn" type="button" :aria-expanded="addingWs" @click="addingWs = !addingWs">
+          <Icon name="plus" /><span class="lab">Workspace</span>
+        </button>
+        <div v-if="addingWs" class="pop"><AddWorkspaceForm @close="closeAddWs" /></div>
+      </div>
+    </Teleport>
+
+    <div ref="stage" class="stage" :class="{ off: offline, beside: chat && chatSize === 'side' }">
+      <canvas v-show="!tooMany" ref="canvas" aria-hidden="true"></canvas>
+
+      <div v-if="tooMany || noCanvas" class="instead">
+        <p>{{ noCanvas ? 'This browser cannot draw the office.' : 'Too many folders for the office on this screen.' }}</p>
+        <button class="btn btn-primary" type="button" @click="prefs.view = 'panels'">{{ PANELS }}</button>
+      </div>
+
+      <div v-else-if="plan" class="over" :inert="covered || undefined">
+        <section v-for="(r, i) in rooms" :key="r.name" :aria-label="`Workspace ${r.name}`">
+          <div class="sign" :class="{ narrow: plan.rooms[i].w < 230 }" :style="signStyle(i)">
+            <h2>
+              <button
+                class="name"
+                type="button"
+                :style="{ color: r.theme.color }"
+                :aria-current="r.name === active ? 'true' : undefined"
+                :title="`${r.name}: show its messages in the drawer`"
+                @click="store.ui.workspace = r.name"
+              >{{ r.name }}</button>
+            </h2>
+            <button
+              v-if="r.awaiting > 0"
+              class="held"
+              type="button"
+              :aria-label="`${r.awaiting} awaiting approval in ${r.name}. Open messages`"
+              :title="`${r.awaiting} awaiting approval`"
+              @click="showMessages(r.name)"
+            ><Icon name="shield" />{{ r.awaiting }}</button>
+            <button class="plus" type="button" :aria-label="`Add folder to ${r.name}`" title="Add folder" @click="addFolderTo = r.name">
+              <Icon name="plus" /><span>Folder</span>
+            </button>
+          </div>
+          <button
+            v-for="f in r.folders"
+            :key="f.key"
+            :ref="(el) => keep(buttons, f.key, el)"
+            class="person"
+            :class="[shown(f), { sel: f.key === chatKey }]"
+            type="button"
+            :title="f.name"
+            :aria-label="`${f.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. Open chat`"
+            @click="openChat(r.name, f)"
+          >
+            <span class="label">
+              <Icon :name="info(shown(f)).icon" :class="info(shown(f)).cls" />
+              <span class="lines"><span v-for="(l, k) in lines(i, f)" :key="k">{{ l }}</span></span>
+              <b v-if="f.pending > 0">{{ f.pending }}</b>
+            </span>
+          </button>
+          <div v-for="f in r.folders" :key="`says ${f.key}`" :ref="(el) => keep(bubbles, f.key, el)" class="bubble" aria-hidden="true" hidden></div>
+          <button v-if="r.folders.length === 0" class="btn empty-room" type="button" :style="emptyStyle(i)" @click="addFolderTo = r.name">
+            <Icon name="fplus" />Add folder
+          </button>
+        </section>
+        <div class="sign lounge" :style="signStyle(rooms.length)">
+          <h2 class="name" :style="{ color: LOUNGE.color }">Lounge</h2>
+          <span v-if="plan.rooms[rooms.length].w > 430">idle: taking a break, stopped: asleep</span>
+        </div>
+        <div v-if="rooms.length === 0 && store.state.data" class="instead none">
+          <p>No workspaces yet. Each one becomes a room here.</p>
+          <button class="btn btn-primary" type="button" @click="addingWs = true"><Icon name="plus" />Workspace</button>
+        </div>
+      </div>
+
+      <p v-if="offline" class="offline" role="status"><Icon name="attn" />Disconnected. This is the last known state.</p>
+    </div>
+
+    <OfficeChat
+      v-if="chat"
+      :key="chatKey"
+      :ws="chat.ws"
+      :folder="chat.folder"
+      :size="chatSize"
+      :phone="phone"
+      :side-fits="sideFits"
+      :from="chat.from"
+      @close="closeChat"
+    />
+    <AddFolderDialog v-if="addFolderTo" :ws="addFolderTo" @close="addFolderTo = null" />
+  </div>
+</template>
+
+<style scoped>
+.office { position: relative; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.stage { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.stage.beside { right: max(44%, 480px); }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage.off canvas { opacity: .4; }
+.over { position: absolute; inset: 0; }
+
+/* room signs */
+.sign { position: absolute; display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-2) 0 var(--s-2); }
+.sign h2 { min-width: 0; display: flex; }
+.sign .name {
+  min-width: 0; padding: 0 var(--s-3); height: 24px; line-height: 24px; border: 0; border-radius: var(--r-sm); background: none;
+  font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sign button { cursor: pointer; }
+.sign button.name:hover { background: rgba(255, 255, 255, .12); }
+.sign .name[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.sign.lounge { gap: var(--s-3); }
+.sign.lounge span { color: #c9bfd6; white-space: nowrap; }
+.held, .plus {
+  display: inline-flex; align-items: center; gap: var(--s-2); flex: none; height: 24px; padding: 0 var(--s-4);
+  border: 0; border-radius: var(--r-sm); background: rgba(255, 255, 255, .1); color: var(--text);
+}
+.held { background: var(--amber); color: var(--on-accent); font-weight: 700; }
+.plus { margin-left: auto; }
+.plus:hover { background: rgba(255, 255, 255, .22); }
+.narrow .plus span { display: none; }
+
+/* people: the button covers the place, its label sits under the feet */
+.person {
+  position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; justify-content: center; padding: 0;
+  border: 0; border-radius: var(--r); background: none; cursor: pointer;
+}
+.person:hover { background: rgba(255, 255, 255, .08); }
+.person.sel { background: rgba(96, 165, 250, .18); }
+.person:focus-visible { outline-offset: -2px; }
+.label { display: flex; align-items: flex-start; gap: var(--s-2); padding: 0 3px; font-size: 12px; line-height: 15px; border-radius: var(--r-sm); }
+.label .i { width: 11px; height: 11px; margin-top: 2px; }
+.lines { display: grid; text-align: left; white-space: nowrap; }
+.label b {
+  min-width: 15px; padding: 0 var(--s-2); border-radius: 8px; background: var(--amber); color: var(--on-accent);
+  font-size: 11px; text-align: center;
+}
+.person.stopped .lines { color: #b4bdce; }
+.person.done .lines { color: var(--teal); }
+.person.attention .label { background: var(--amber); color: var(--on-accent); font-weight: 700; }
+.person.attention .label .i { color: var(--on-accent); }
+.person.attention .label b { background: var(--on-accent); color: var(--amber); }
+.c-done { color: var(--teal); }
+.bubble {
+  position: absolute; left: 0; top: 0; z-index: 3; padding: 1px 7px; border-radius: var(--r-sm); pointer-events: none;
+  background: var(--text); color: var(--on-accent); font-size: 12px; white-space: nowrap;
+}
+.empty-room { position: absolute; width: 140px; justify-content: center; }
+
+/* texts */
+.instead {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s-6);
+  padding: var(--gutter-mobile); text-align: center;
+}
+.instead p { margin: 0; }
+.instead.none { inset: 0 0 45%; }
+.offline {
+  position: absolute; left: 50%; top: var(--s-6); transform: translateX(-50%); z-index: 3; margin: 0;
+  display: flex; align-items: center; gap: var(--s-3); max-width: calc(100% - 24px); padding: var(--s-3) var(--s-6);
+  border: 1px solid var(--red-line); border-radius: var(--r); background: var(--surface); color: var(--red);
+}
+
+/* top bar */
+.counts { display: flex; gap: var(--s-6); margin: 0; padding: 0; list-style: none; }
+.counts li { display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.counts .w { color: var(--text-muted); }
+.counts .zero { opacity: .6; }
+.add-ws { position: relative; margin-left: var(--s-3); }
+.pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 300px; padding: var(--s-6);
+  border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+@media (max-width: 1500px) {
+  .counts .w {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+}
+@media (max-width: 767px) {
+  .counts { flex: 1; justify-content: space-between; gap: var(--s-2); padding-right: var(--s-4); }
+  .add-ws { margin: 0; }
+  .add-ws > .btn { width: var(--touch-h); justify-content: center; padding: 0; }
+  .add-ws .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* placed from the edge of the screen, not from the small button */
+  .add-ws { position: static; }
+  .pop { right: var(--gutter-mobile); top: auto; margin-top: 6px; width: calc(100vw - 2 * var(--gutter-mobile)); }
+  .sign .name, .held, .plus { height: 42px; line-height: 42px; }
+  .plus { min-width: 44px; justify-content: center; }
+}
+</style>
