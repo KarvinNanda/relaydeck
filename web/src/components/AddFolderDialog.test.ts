@@ -23,6 +23,7 @@ function snapshot(platform = 'darwin'): State {
   return {
     platform,
     account: { cswap: true, known: true, default: '1' },
+    links: [],
     workspaces: [{ name: 'game-lounge', folders: [] }],
   }
 }

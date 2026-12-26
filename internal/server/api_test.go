@@ -97,6 +97,7 @@ var apiRoutes = []struct{ method, path string }{
 	{"POST", "/api/agents/w/a/attachments"},
 	{"POST", "/api/ws-ticket"},
 	// last: with the token these really remove
+	{"PUT", "/api/links/w/w"},
 	{"DELETE", "/api/workspaces/w/folders/b"},
 	{"DELETE", "/api/workspaces/w"},
 }

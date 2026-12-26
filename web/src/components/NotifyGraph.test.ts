@@ -14,7 +14,7 @@ const folders = [folder('be', 'busy'), folder('fe-admin', 'idle'), folder('worke
 let n = 0
 function msg(from: string, to: string, state: MessageState, at = new Date(2026, 10, 17, 10, 31, 20)): Message {
   n++
-  return { id: `m${n}`, workspace: 'w', from, to, body: 'x', hop: 1, created: at.toISOString(), state }
+  return { id: `m${n}`, workspace: 'w', from_workspace: 'w', from, to, body: 'x', hop: 1, created: at.toISOString(), state }
 }
 
 async function setup(list: Message[]) {
@@ -55,6 +55,24 @@ describe('NotifyGraph', () => {
     for (const g of nodes) expect(g.find('svg.i').exists()).toBe(true)
     expect(nodes[3].find('title').text()).toBe('fe-customer: needs attention')
     expect(nodes[3].classes()).toContain('c-attn')
+  })
+
+  it('keeps two folders with the same name in two workspaces apart', async () => {
+    const { w } = await setup([
+      { ...msg('be', 'fe-admin', 'delivered'), from_workspace: 'shop' },
+      { ...msg('worker', 'be', 'queued'), workspace: 'shop' },
+      msg('worker', 'be', 'delivered'),
+    ])
+    expect(pairs(w)).toEqual(['worker>be']) // shop/be has no node here
+    await w.setProps({ folders: [...folders, folder('shop/be', 'idle')] })
+    expect(pairs(w).sort()).toEqual(['shop/be>fe-admin', 'worker>be', 'worker>shop/be'])
+  })
+
+  it('a long workspace name still leaves room for the folder', async () => {
+    const { w } = await setup([])
+    await w.setProps({ folders: [folder('marketing/api', 'idle'), folder('tools/payment-api', 'idle'), folder('shop/worker', 'idle')] })
+    expect(w.findAll('g.node text').map((t) => t.text())).toEqual(['mark…/api', 'tools/paym…', 'shop/worker'])
+    expect(w.find('g.node title').text()).toBe('marketing/api: idle')
   })
 
   it('makes every node wide enough for its label plus padding', async () => {

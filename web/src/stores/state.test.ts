@@ -7,6 +7,7 @@ function snapshot(): State {
   return {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: [
       {
         name: 'w',
@@ -195,7 +196,7 @@ describe('state store', () => {
     store.start()
     await flush()
     sockets[0].send({ type: 'state', ...snapshot() })
-    const msg = { id: 'm1', workspace: 'w', from: 'b', to: 'a', body: 'hi', hop: 1, created: '2026-11-18T10:00:00Z', state: 'queued' }
+    const msg = { id: 'm1', workspace: 'w', from_workspace: 'w', from: 'b', to: 'a', body: 'hi', hop: 1, created: '2026-11-18T10:00:00Z', state: 'queued' }
     sockets[0].send({ type: 'message', ws: 'w', folder: 'a', message: msg })
     sockets[0].send({ type: 'message', ws: 'w', folder: 'a', message: { ...msg, state: 'nudged' } })
     await vi.advanceTimersByTimeAsync(200)

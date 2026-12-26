@@ -38,7 +38,7 @@ func newDaemon(t *testing.T) *daemon {
 	r := notify.NewRouter(d, func() time.Time { return time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC) },
 		func() string { n++; return "m" + string(rune('0'+n)) })
 	who := map[string][2]string{"agent-fe": {"w1", "fe"}, "agent-be": {"w1", "be"}}
-	h := Handlers(r, d, func(ws, f string) string { return "idle" },
+	h := Handlers(r, func(ws, f string) string { return "idle" },
 		func(id string) (string, string, bool) { v, ok := who[id]; return v[0], v[1], ok })
 	g := &auth.Guard{Agents: tokens{"tok-fe": "agent-fe", "tok-be": "agent-be", "tok-ghost": "agent-ghost"}}
 	srv := httptest.NewServer(g.Agent(h))

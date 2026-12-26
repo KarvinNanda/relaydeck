@@ -271,6 +271,7 @@ func New(o Options) (*Daemon, error) {
 		return id
 	})
 	d.router.Log = o.Log
+	d.router.SetLinks(routerLinks(d.cfg.Links))
 	d.mgr = agent.NewManager(o.Log, d.onUserEnter)
 	deliv, err := delivery.New(d.router, agentsAdapter{d}, o.EnterDelay, time.Now, d.deliveryTargets)
 	if err != nil {
@@ -293,9 +294,9 @@ func (d *Daemon) WhoAmI(agentID string) (ws, folder string, ok bool) {
 func (d *Daemon) HookHandler() http.Handler { return hook.Handler(d.onHook) }
 
 // ToolsHandler serves POST /agent/tools/{name}. Mount it behind
-// auth.Guard.Agent. It uses the same Directory as the router (ruling 4).
+// auth.Guard.Agent.
 func (d *Daemon) ToolsHandler() http.Handler {
-	return mcpserver.Handlers(d.router, d.dir, d.statusName, d.WhoAmI)
+	return mcpserver.Handlers(d.router, d.statusName, d.WhoAmI)
 }
 
 // Run starts the delivery loop, the event fan-in and the polls (cswap,

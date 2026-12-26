@@ -30,6 +30,7 @@ function snapshot(platform = 'darwin'): State {
   return {
     platform,
     account: { cswap: true, known: true, default: '1' },
+    links: [],
     workspaces: [
       {
         name: 'game-lounge',
@@ -218,7 +219,7 @@ describe('Sidebar', () => {
   it('Add workspace checks the name in the client', async () => {
     const w = mount(Sidebar)
     await w.find('button.add-ws').trigger('click')
-    expect(w.find('input#new-ws').attributes('placeholder')).toBe('e.g. game-lounge')
+    expect(w.find('input#new-ws').attributes('placeholder')).toBe('e.g. shop')
     await w.find('input#new-ws').setValue('Bad Name')
     await w.find('form.ws-form').trigger('submit')
     await flushPromises()

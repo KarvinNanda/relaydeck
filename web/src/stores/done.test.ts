@@ -8,6 +8,7 @@ function state(folders: Record<string, AgentStatus>): State {
   return {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
+    links: [],
     workspaces: [
       {
         name: 'one',

@@ -4,11 +4,13 @@
 // agents, so it is rendered only through text interpolation.
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api'
-import { clock, type Messages } from '../stores/messages'
+import { clock, crosses, receiver, sender, type Messages } from '../stores/messages'
 import type { Message, MessageState } from '../types'
 import Icon, { type IconName } from './Icon.vue'
 
 const props = defineProps<{ messages: Messages }>()
+
+const HOP_LIMIT = 3 // notify.HopLimit
 
 // Every state of internal/notify/router.go. The word carries the meaning;
 // the icon and the color repeat it.
@@ -18,7 +20,7 @@ const states: Record<MessageState, { icon: IconName; cls: string; label: (m: Mes
   held_external: { icon: 'pause', cls: 'c-attn', label: () => 'held: session open in terminal' },
   nudged: { icon: 'msg', cls: 'c-idle', label: () => 'nudged' },
   delivered: { icon: 'checks', cls: 'c-busy', label: () => 'delivered (read)' },
-  awaiting_approval: { icon: 'shield', cls: 'c-attn', label: (m) => `awaiting approval (hop ${m.hop})` },
+  awaiting_approval: { icon: 'shield', cls: 'c-attn', label: (m) => (crosses(m) && m.hop < HOP_LIMIT ? 'awaiting approval (other workspace)' : `awaiting approval (hop ${m.hop})`) },
   rejected: { icon: 'x', cls: 'c-stop', label: () => 'rejected' },
 }
 const unknown = { icon: 'msg' as IconName, cls: 'c-muted', label: (m: Message) => String(m.state) }
@@ -34,6 +36,16 @@ function preview(body: string): string {
 }
 
 const open = reactive(new Set<string>())
+// The user decides on the text of another workspace, so all of it is shown,
+// not only a preview that could hide the rest.
+const mustRead = (m: Message) => m.state === 'awaiting_approval' && crosses(m)
+const isOpen = (m: Message) => open.has(m.id) || mustRead(m)
+
+// Characters that draw nothing or turn the text around are shown by their
+// code. The emoji joiner (U+200D) is left alone.
+const visible = (body: string): string =>
+  body.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/[\n\t\u200D]/.test(c) ? c : `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`))
+const text = (m: Message) => (mustRead(m) ? visible(m.body) : isOpen(m) ? m.body : preview(m.body))
 const busy = reactive(new Set<string>())
 const waited = reactive(new Set<string>())
 // An error belongs to the state the row had when the action failed.
@@ -143,17 +155,17 @@ onBeforeUnmount(() => clearTimeout(askTimer))
         v-for="m in messages.newestFirst.value"
         :key="m.id"
         class="tr"
-        :class="{ hot: messages.lit.has(m.id), open: open.has(m.id) }"
+        :class="{ hot: messages.lit.has(m.id), open: isOpen(m), must: mustRead(m) }"
         role="row"
       >
         <span class="time" role="cell">{{ clock(m.created) }}</span>
-        <span class="route" role="cell" :title="`${m.from} -> ${m.to}`">{{ m.from }} -&gt; {{ m.to }}</span>
+        <span class="route" role="cell" :title="`${sender(m)} -> ${receiver(m)}`">{{ sender(m) }} -&gt; {{ receiver(m) }}</span>
         <span class="cell-msg" role="cell">
-          <button class="exp" type="button" :aria-label="`Full message from ${m.from} to ${m.to}`" :aria-expanded="open.has(m.id)" @click="toggle(m.id)">
+          <button v-if="!mustRead(m)" class="exp" type="button" :aria-label="`Full message from ${sender(m)} to ${receiver(m)}`" :aria-expanded="open.has(m.id)" @click="toggle(m.id)">
             <Icon :name="open.has(m.id) ? 'down' : 'right'" />
           </button>
           <span class="lbl">message: </span>
-          <span class="body" @click="clickText(m.id)">{{ open.has(m.id) ? m.body : preview(m.body) }}</span>
+          <span class="body" @click="clickText(m.id)">{{ text(m) }}</span>
         </span>
         <span class="state" role="cell">
           <span class="st" :class="stateOf(m).cls"><Icon :name="stateOf(m).icon" />{{ stateOf(m).label(m) }}</span>
@@ -247,12 +259,19 @@ onBeforeUnmount(() => clearTimeout(askTimer))
 .empty { margin: 0; padding: var(--s-4) var(--inset); }
 .err-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 
+/* A text the user must decide on starts next to the buttons, not under them. */
+@media (min-width: 768px) {
+  .tr.must .state { grid-row: 1 / 3; }
+  .tr.must .cell-msg { grid-column: 2 / 4; }
+}
+
 /* Phone: each message is a compact card, about 23px per line. The chevron
    is small, but its tap area covers the whole message line (44px). */
 @media (max-width: 767px) {
   .tl { --inset: var(--gutter-mobile); overflow: visible; }
   .tbl { display: block; }
   .tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-5); padding: var(--s-2) var(--inset); }
+  .route { white-space: normal; overflow-wrap: anywhere; }
   .tr.th { display: none; }
   .cell-msg, .state, .tr.open .cell-msg { grid-column: 1 / -1; grid-row: auto; padding: 0; }
   .cell-msg { display: block; position: relative; z-index: 0; }

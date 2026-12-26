@@ -295,6 +295,15 @@ describe('messages', () => {
     expect(world.capsules).toHaveLength(0)
   })
 
+  it('a capsule that must stop ends above its target', () => {
+    const { world } = open([{ api: 'busy', web: 'busy' }])
+    world.fly('api', 'web')
+    world.fly('api', 'web', true)
+    const [full, stopped] = world.capsules.map((c) => along(c, 1))
+    expect(stopped.x).toBeCloseTo(full.x)
+    expect(stopped.y).toBeLessThan(full.y - 5)
+  })
+
   it('no capsule for an unknown sender, an unknown target or to oneself', () => {
     const { world } = open([{ api: 'busy' }])
     expect(world.fly('gone', 'api')).toBe(false)

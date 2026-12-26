@@ -163,7 +163,7 @@ relaydeck has two kinds of caller. The UI holder of the UI token is fully truste
 | Check | Where | Notes |
 |---|---|---|
 | The agent identity comes only from the token, never from the path or body | `auth.Guard.Agent` puts the id in the context. `hook.Handler` and `mcpserver.Handlers` read it with `auth.AgentID`. | An unknown or revoked token gives 401. An id with no owner: on the tools path the answer is 403 `unknown agent` (`mcpserver.Handlers`). On the hook path the report is silently ignored (`daemon.onHook` returns) and the answer is still 204. |
-| An agent can notify only a folder in its own workspace, and not itself | `notify.Router.Send` (target must be in `Directory.Folders(ws)`) | `from` and `ws` come from `Daemon.WhoAmI(agentID)`. |
+| An agent can notify only a folder in its own workspace or in a workspace the user linked to it, and not itself. A link asks the user for every message until the user turns that off (rules 49 to 52) | `notify.Router.Send` (target must be in `Router.Targets(ws)`) | `from` and `ws` come from `Daemon.WhoAmI(agentID)`. |
 | `read_messages` returns only the caller's own messages | `notify.Router.ReadAs(ws, agent, agentID, ...)` | |
 | A hook report changes only the calling agent's status and its folder's session id | `daemon.onHook` | The session id is kept only when it is a lowercase UUID. |
 | The agent token works on `/agent/` only. The UI token is not accepted there. | `Guard.UI` compares only the UI token. `Guard.Agent` looks up only the registry. Tickets are a separate store. | An agent cannot use its token to type into a PTY, start agents or read other panels. |
@@ -278,7 +278,13 @@ A hand edit made while the daemon runs is kept, not overwritten. `Config` rememb
 erDiagram
   CONFIG ||--o{ WORKSPACE : "has zero or more"
   WORKSPACE ||--o{ FOLDER : "has zero or more"
+  CONFIG ||--o{ LINK : "has zero or more"
+  LINK }o--|{ WORKSPACE : "names exactly two"
 
+  LINK {
+    string between "required, two different workspace names, a pair exists once"
+    bool skip_approval "optional, missing means the user approves every message"
+  }
   CONFIG {
     int port "optional, default 7341, range 1024 to 65535"
   }
@@ -304,10 +310,13 @@ erDiagram
 | `folders[].account` | no | letters, digits and `@ . _ + -`, not starting with `-`. Refused on windows. | `launch.ValidateAccount` |
 | `folders[].permission_mode` | no | one of empty, `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan` | `Config.Validate` |
 | `folders[].session_id` | no | no format check in `Validate`, but unique across all folders when set. Must be a lowercase UUID when used. | `daemon.start`, `launch.Build` |
+| `links[].between` | yes | two different names of existing workspaces, in any order. A pair may exist only once. | `Config.Validate` |
+| `links[].skip_approval` | no (missing means `false`: ask) | bool | |
 
 Cardinality notes:
 
 - A non-empty `session_id` is unique across the file (`Config.Validate`). A path is not: the same folder may be in several workspaces, and only one of them can run at a time (section 5, rule 1).
+- A link belongs to both workspaces and works in both directions. Removing a workspace removes its links (`Config.SetWorkspaces`). Without links the `links` key is not written, because builds before it refuse the file.
 - `DELETE /api/workspaces/{ws}/folders/{name}` and `DELETE /api/workspaces/{ws}` remove entries (rule 39). There is no API or UI to rename a workspace or folder. Stop the daemon and edit the file.
 
 Other files relaydeck touches:
@@ -335,9 +344,10 @@ erDiagram
   }
   MESSAGE {
     string id "8 random bytes as hex"
-    string workspace "required"
+    string workspace "required, of the receiver"
+    string from_workspace "required, of the sender, taken from the agent token"
     string from "folder name, taken from the agent token"
-    string to "folder name, must exist in the workspace"
+    string to "folder name, must exist in the workspace of the receiver"
     string body "1 byte to 16 KiB, valid UTF-8"
     int hop "1 or more"
     string state "see the state diagram"
@@ -360,7 +370,7 @@ The state names are the constants in `internal/notify/router.go`. The transition
 ```mermaid
 stateDiagram-v2
   [*] --> queued: Send, hop below 3
-  [*] --> awaiting_approval: Send, hop 3 or more
+  [*] --> awaiting_approval: Send, hop 3 or more, or to a workspace whose link asks
 
   awaiting_approval --> queued: Approve, user clicked approve
   awaiting_approval --> rejected: Reject, user clicked reject
@@ -381,6 +391,11 @@ stateDiagram-v2
   held_draft --> delivered: read_messages
   nudged --> delivered: read_messages
 
+  queued --> rejected: link or folder removed
+  held_draft --> rejected: link or folder removed
+  held_external --> rejected: link or folder removed
+  nudged --> rejected: link or folder removed
+
   delivered --> queued: agent exited before its turn ended (Stop hook)
   delivered --> [*]
   rejected --> [*]
@@ -392,9 +407,9 @@ stateDiagram-v2
 | `held_external` | the target's session or folder is open in a claude outside relaydeck. Not running: `ExternalOpen` said so (or the check failed), and the user can release it from the Messages drawer with a new session. Running: the last external poll found it (rule 37), and the messages wait until that claude closes. | yes |
 | `held_draft` | the target's input box has unsent text, so no nudge is typed | yes |
 | `nudged` | the fixed nudge was typed and submitted, but `read_messages` has not been called | yes |
-| `awaiting_approval` | held at the hop limit until the user approves or rejects | no, but it counts toward the per-target cap |
+| `awaiting_approval` | held until the user approves or rejects: at the hop limit, or because the link between the two workspaces asks | no, but it counts toward the per-target cap |
 | `delivered` | set only by `Read` or `ReadN`, when the agent really pulled it | no |
-| `rejected` | the user rejected it | no |
+| `rejected` | the user rejected it, or its folder or link was removed while it waited | no |
 
 A `delivered` message is not final until the agent's turn ends. The router remembers what each agent process read since its last turn start (`Router.reads`, keyed by agent id, not by folder, so a late `Requeue` of an old process never touches the reads of a new process of the same folder). `read_messages` reads through `Router.ReadAs`. The Stop hook and a new UserPromptSubmit hook call `Router.Confirm(agentID)`, which makes them final. If the agent process exits first (crash, user stop, lost MCP response with a dead agent), `daemon.watch` calls `Router.Requeue(agentID)` and the messages go back to `queued`, unless they were rejected meanwhile. The hop count is not rolled back. A message is requeued at most 3 times (`notify.MaxRequeues`). A message that keeps crashing the agent after `read_messages` stays `delivered` from the 4th exit on, and the daemon logs a warning with its id. After `Requeue` the agent id is closed: a `read_messages` request that was already past auth and reaches `ReadAs` later is not tracked, so it does not leave a `reading` flag nobody confirms.
 
@@ -410,7 +425,7 @@ Each rule is listed with the function that enforces it. "UI only" means the serv
 | 2 | Max 4 terminal panels | `web/src/stores/panels.ts:openPanel` (`MAX_PANELS`). UI only. | The server does not limit WebSocket terminals or running agents. The chat of the Office view is one more terminal and does not count: it never touches `panelStore`. |
 | 3 | Hop limit 3: at hop 3 the daemon holds the message and asks the user | `notify.Router.Send` (`hop >= HopLimit` gives `awaiting_approval`), `Router.Approve` and `Router.Reject` | The hop of a sender is the highest hop it has read (`ReadAs`). Verified end to end (Task 19): the held message showed as awaiting approval, and Approve, Reject and Deliver now worked from the UI. `Router.UserPrompt` resets it to 0 when the user presses Enter in that panel (`agent.Write` calls `onUserEnter`). |
 | 4 | Message body 1 byte to 16 KiB, valid UTF-8, not empty | `notify.Router.Send` (`MaxBody`, `utf8.ValidString`) | The error text goes back to the calling agent. The HTTP request is capped at 128 KiB first (`mcpserver.Handlers`). |
-| 5 | Target must exist in the sender's workspace and must not be the sender | `notify.Router.Send` | Unknown target lists the valid names. Self gives `cannot notify yourself`. |
+| 5 | Target must exist in the sender's workspace, or in a linked one as `workspace/folder`, and must not be the sender | `notify.Router.Send` | Unknown target lists the valid names. Self gives `cannot notify yourself`. |
 | 6 | At most 50 unread messages per target | `notify.Router.Send` (`MaxPendingPerTarget`, counts the four in-flight states plus `awaiting_approval`) | The sender gets an error until the target reads. |
 | 7 | One `read_messages` answer stays under the client's 1 MiB limit | `notify.Router.ReadAs` with `mcpserver.readBudget` (128 KiB of envelopes, strict FIFO, always at least one message) | The rest stays pending and the answer says how many remain. |
 | 8 | Workspace and folder name regex `^[a-z0-9][a-z0-9-]{0,31}$` | server: `config.Config.Validate`. client: `web/src/components/AddFolderDialog.vue:nameRule`. | Same pattern on both sides. The server check also runs on load and on every save, so a bad hand edit is reported. |
@@ -451,9 +466,16 @@ Each rule is listed with the function that enforces it. "UI only" means the serv
 | 43 | Messages wait 60 s after the user interrupted a turn | `delivery.Deliverer.Interrupted` and `interruptHeld` (`interruptHold`), called by `Daemon.onHook` before the status turns idle | Without it a waiting message would start a new turn right after the user stopped one. The user's next prompt, the end of the process and Deliver now end the wait. The message stays `queued`. |
 | 44 | "done" means: the agent was busy or waiting for the user, is idle now, and its terminal has not been on screen since | `web/src/stores/done.ts:createDone` (the rule) and `startDone` (started in `web/src/App.vue`, runs in both views). `PanelGrid.vue` and `OfficeView.vue` report the terminals they really show with `doneStore.show`. UI only. | The daemon has no such status. It is in memory only, so a reload clears it. A turn interrupted with Esc in a visible terminal is not done, because the user sees it. The tab title has its own "done" (`web/src/tabstatus.ts`), which counts only while the page is hidden. |
 | 45 | In the Office the label of a person comes from the daemon state, never from the animation | `OfficeView.vue` (`lines`, `info(shown(f))`), `web/src/office/status.ts:shownStatus` (an open trust dialog is always "needs you"), `world.sync` in `web/src/office/world.ts` (gets the full state on every change and corrects every person) | A person may still walk to the lounge while the label already reads idle. Missed events cannot leave a wrong person, because nothing is counted from events. |
-| 46 | The Office shows a message once: a light on its first event and "from <sender>" when it is delivered, only for messages created in the last 10 s | `web/src/office/courier.ts:createCourier` (`FRESH_MS`, `REMEMBER`), called from `OfficeView.vue` only while the animation runs | The message text is never shown in the Office. Messages sent while the page is hidden are not replayed. |
+| 46 | The Office shows a message once: a light on its first event and "from <sender>" when it is delivered, only for messages created in the last 10 s | `web/src/office/courier.ts:createCourier` (`FRESH_MS`, `REMEMBER`), called from `OfficeView.vue` only while the animation runs | The message text is never shown in the Office. Messages sent while the page is hidden are not replayed. A message that waits for approval stops in the tube above its target (`world.fly` with `stop`), and one from another workspace is named `from shop/api`. |
 | 47 | The Office draws only when it can be seen: not on a hidden page, not while disconnected, not under a Full chat, not when the people do not fit | `running`, `frame` and `wake` in `web/src/components/OfficeView.vue` | About 30 frames per second, and 60 while a light travels. After a pause people are placed at once. With reduced motion there is no loop: one frame per change. |
 | 48 | Esc in the Office chat closes only the chat of a stopped agent | `onEsc` in `web/src/components/OfficeChat.vue` | Esc interrupts Claude Code, so for a live agent it always goes to the terminal. |
+| 49 | Agents of two workspaces can message each other only while the user has linked the two | `Router.SetLinks`, `Router.Targets` (`internal/notify/links.go`) and `Router.Send`. The daemon calls `SetLinks` at start and after every save (`Daemon.commitConfig`), so a hand edit counts from the next save. | An address without a link gets the same error as one that does not exist, and `list_folders` does not show it. Links are not passed on: A to B and B to C do not link A and C. |
+| 50 | On a link that asks, the user approves every message | `Router.Send` (`awaiting_approval`). `PUT /api/links/{a}/{b}` needs an explicit `ask`, and a missing `skip_approval` in the file means ask. | A message that waits does not start a stopped agent. A change of `ask` counts for new messages only. |
+| 51 | Nothing of a removed link can still be delivered | `Router.SetLinks` rejects every unread message of the pair under the lock that `Send` stores under. `Router.Requeue` rejects a message that a dying agent had read. | `TestNoMessagePassesARemovedLink` races the two. |
+| 52 | At most 10 of the 50 unread messages of a target may come from other workspaces | `Router.Send` (`MaxPendingOther`) | A linked workspace cannot block the messages of the own one. |
+| 53 | Only the user changes links | `/api/links` needs the UI token (`auth.Guard.UI`). No agent tool touches them. | See the limit about one OS user in section 6: an agent with a shell can edit `config.yaml`. |
+| 54 | A message of another workspace that waits for approval shows its whole text, and characters that cannot be seen are shown by their code | `mustRead` and `visible` in `web/src/components/Timeline.vue` | The user decides on this text, so nothing of it may be hidden. |
+| 55 | A new link always asks, and Allow needs a second click | `web/src/components/WorkspaceLinks.vue` (`link`, `allow`) | The server does not know about the second click. |
 
 How `oscFilter` works. Claude Code sets the window title (OSC 0 or 2, text like `✳ ws/folder` with a UTF-8 spinner glyph) after every turn. The old emulator (`charmbracelet/x/vt`) aborted an OSC at the first non-ASCII byte and printed the rest as text, so the title appeared on the prompt row and read as a draft. Its replacement `charm.land/cvt` (#136) parses such a title correctly (checked: `ESC ] 0 ; ✳ ws/folder BEL` leaves the row empty in cvt and prints ` ws/folder` in x/vt 0.1.2). The filter stays as a second guard: it drops only window titles, which the detector never reads. The filter holds each OSC sequence (`ESC ]` up to its end) in a buffer and decides at the end. A sequence with only ASCII is passed on unchanged. A sequence with any byte of 0x80 or above is dropped. It ends a sequence where the parser does: at BEL, at `ESC \`, at `ESC` followed by any other byte (that `ESC` starts the next sequence), and at CAN or SUB (an ASCII sequence is then passed on and the abort byte follows it, so the emulator sees the same abort). It keeps its state across writes, because a sequence can be split between PTY reads. An `ESC` at the very end of a write is held until the next write. Cap: a held sequence is limited to 4096 bytes (`maxOSC`). When it grows past that, the filter stops holding it. Held ASCII bytes are passed on, held non-ASCII bytes are dropped, and the rest of that sequence flows through unfiltered. So no output is hidden for longer than one capped sequence.
 
@@ -473,11 +495,13 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 
 - **With Claude Code older than 2.1.335 the status stays `busy` after an Esc** until the next prompt, and messages to that agent wait as long, because the `Interrupt` hook does not exist there (rule 42).
 - **"Needs you" comes about 6 s after a permission dialog opens.** Claude Code sends the notification that late, and a key press in the dialog delays it further.
+- **A chain over two links that do not ask is not stopped at the wall.** With A to B and B to C both without approval, text from A can reach C through an agent in B. The hop limit holds the third message.
+- **An older build refuses a `config.yaml` with `links`** (unknown key). Remove that block before going back.
 - **The message queue is lost when the daemon restarts** (confirmed in the Task 19 run). Messages, hop counts, holds and nudge marks are in memory only. Only `config.yaml` (including each folder's current session id) survives. Persisting pending messages is planned for the next development phase.
 - **Only the newest 500 delivered or rejected messages per workspace are kept.** The timeline shows the most recent ones. Pending messages are never dropped.
 - **A message the agent ignores gets one re-nudge.** After that it stays `nudged` and shows in the UI until the agent reads it or the user uses "Deliver now". A nudge that was swallowed (no prompt in 3 s) is queued again and does not use the re-nudge, but after 3 swallowed nudges the message stays `nudged` too (rule 15).
 - **A multi-agent chain needs a user instruction in each agent.** Agents treat another agent's request as data. They refuse an agent-driven loop unless their own user authorized it. This is the intended behavior (a message has no user authority), and it means a chain such as `be` to `fe` to a third agent works only when each agent's user has said so.
-- **The hop of an agent becomes the highest hop it has read** (it can go down when a later read has lower hops). A turn started by the user resets it to 0. A chain fed by fresh chains can therefore run longer than 3 hops in total.
+- **The hop of an agent becomes the highest hop it has read** (it can go down when a later read has lower hops). Every Enter of the user in the panel resets it to 0 (`Daemon.onUserEnter`), also an answer to a permission question. So in a permission mode that asks for each tool, a chain is stopped by those questions and not by the hop limit. A chain fed by fresh chains can therefore run longer than 3 hops in total.
 - **Draft detection combines the screen with the daemon's own record of user input.** The screen shows that the box has text. Only `Agent.UserTyped` says whether the user touched the input (rule 35). Known limit: text Claude Code shows on its own, with no user input since the last submit, counts as not a draft. That is a prompt suggestion (verified on 2.1.327). Cases that look similar, such as history recall (Up, Ctrl-R), an image paste or a slash menu that keeps its text, all need a key press, so they count as touched and hold the message. A stale flag only holds a message longer: it clears at the next submitted prompt, or when the box is empty and the user has been quiet for 2 s. Input typed in a terminal outside relaydeck is not seen (the daemon owns the PTY, so this does not happen in normal use). Text Claude Code inserts with no key press (for example an IDE at-mention) counts as untouched. The `[Pasted text #1 +N lines]` chip that Claude Code 2.1.328 shows after a large paste is drawn as normal text (checked in a real browser on 2026-11-19: no dim style on the row), so the detector sees it as a draft, and the paste itself went through `Agent.Write`, so the box counts as touched. The `[Image #1]` chip of a dropped or pasted image (rule 36) is normal text too (same check). A chip drawn faint in a later Claude Code version would not be seen as text, so recheck this after an upgrade. A draft of several rows (Shift+Enter, Ctrl+Enter or Alt+Enter in the panel, a multi-line paste, or a long line Claude Code wraps) is read as one box (`screen.inputBox`, #95): the prompt row, then continuation rows that start with two blank cells and hold no rule or box-drawing character, then the lower rule. `Draft` holds one line per row, so a wrapped line reads as two lines (the delivery loop joins the lines with a space before it looks for its own nudge). A box of several rows is never `InputEmpty`, even with no text (Shift+Enter twice), so a nudge never lands after the user's newlines. Only the lower rule has to be in the last 8 rows. relaydeck's own stranded paste (nudge text with no Enter) reads as a draft. "Deliver now" clears it with Ctrl-U before it pastes again. A half-typed draft of the user is not cleared: "Deliver now" pastes after it and sends Enter, so the draft and the nudge are submitted together.
 - **External session detection is best effort.** `claude agents --json` is the main source. When it fails, a process scan matches by working directory only and cannot see the session id. A `claude` process whose directory cannot be read counts as "open" (a live one may hit that for a moment while it exits); an exited but unreaped one (a zombie) is skipped (`extsession.ListProcs`, #109). A session with an empty or unknown `kind` also counts as interactive (only `background` is skipped). Verified end to end (Task 19) for the `held_external` hold and release. The check runs while the delivery lock is held, so a "held" answer (open, or the check failed) is reused for 5 s per target (`externalOpen`). A session closed in a terminal is therefore noticed after up to 5 s. A "not open" answer is never reused, because a start follows it.
 - **No rename for workspaces and folders.** Remove and add again, or edit `config.yaml` by hand. A hand edit made while the daemon runs is kept at the next save (section 4.1), but the daemon does not see it before that, and a folder removed by hand is only noticed at the next restart. Comments in the file are lost at the next save.
@@ -542,6 +566,7 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 | What counts as user typing (draft versus suggestion) | `internal/agent/typed.go` (`neutralOnly`), `internal/agent/agent.go` (`Write`, `enters`, `UserTyped`, `ResetTyped`, `ClearTypedIf`), `web/src/termkeys.ts` (keys the panel turns into a newline), `internal/daemon/hooks.go`, `internal/delivery/delivery.go` (`typedQuiet`) |
 | When and how the nudge is sent, re-nudge, backoff | `internal/delivery/delivery.go` |
 | Message states, caps, hop limit, envelope and nudge text | `internal/notify/router.go`, `internal/notify/envelope.go` |
+| Links between workspaces | `web/src/components/WorkspaceLinks.vue` (the dialog), `internal/notify/links.go`, `Link`, `SetLink` and `RemoveLink` in `internal/config/config.go`, `SetLink` and `RemoveLink` in `internal/daemon/cfg.go`, `setLink` and `removeLink` in `internal/server/api.go` |
 | MCP tools (add or change one) | `internal/mcpserver/server.go` (the stdio side and tool schema), `internal/mcpserver/tools.go` (the daemon side), `internal/launch/prompt.go` (what the agent is told) |
 | Hook events and the status mapping | `internal/launch/launch.go` (`hookEvents`), `internal/hook/client.go` (`Events`), `internal/hook/handler.go` (`StatusFor`), `internal/daemon/hooks.go`. Work that starts without a hook: `internal/daemon/resumed.go`. Which Claude Code knows `Interrupt`: `internal/launch/version.go` |
 | Static file content types, UI-not-built warning | `internal/server/server.go:staticFiles`, `cmd/relaydeck/serve.go:warnIfNoUI` |

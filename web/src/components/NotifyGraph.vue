@@ -8,7 +8,7 @@
 // so its text is never smaller than 14px. When it does not fit, the box
 // scrolls instead of shrinking the drawing.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { clock, type Messages } from '../stores/messages'
+import { clock, receiver, sender, type Messages } from '../stores/messages'
 import type { AgentStatus, FolderState, Message, MessageState } from '../types'
 import Icon, { type IconName } from './Icon.vue'
 
@@ -64,9 +64,15 @@ onMounted(() => {
 })
 onUnmounted(() => ro?.disconnect())
 
+const shorten = (s: string, max: number) => {
+  const chars = Array.from(s)
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : s
+}
+// In workspace/folder a long workspace name leaves room for the folder.
 const cut = (name: string) => {
-  const chars = Array.from(name)
-  return chars.length > maxName ? chars.slice(0, maxName - 1).join('') + '…' : name
+  const slash = name.indexOf('/')
+  if (slash < 0 || Array.from(name).length <= maxName) return shorten(name, maxName)
+  return shorten(`${shorten(name.slice(0, slash), 5)}${name.slice(slash)}`, maxName)
 }
 
 interface Node { name: string; x: number; y: number; cx: number; cy: number; label: string; title: string; icon: IconName; cls: string }
@@ -107,8 +113,13 @@ const styleOf: Partial<Record<MessageState, { style: Style; rank: number }>> = {
 // JSON keeps the two names apart whatever characters they contain.
 const pairKey = (from: string, to: string) => JSON.stringify([from, to])
 
+// The node of a message: a folder of this workspace has its plain name, a
+// folder of another one is workspace/folder (see NotifyView).
+const fromOf = (m: Message) => (m.from_workspace === props.workspace ? m.from : sender(m))
+const toOf = (m: Message) => (m.workspace === props.workspace ? m.to : receiver(m))
+
 function drawable(m: Message): boolean {
-  return styleOf[m.state] !== undefined && m.from !== m.to && props.folders.some((f) => f.name === m.from) && props.folders.some((f) => f.name === m.to)
+  return styleOf[m.state] !== undefined && fromOf(m) !== toOf(m) && props.folders.some((f) => f.name === fromOf(m)) && props.folders.some((f) => f.name === toOf(m))
 }
 
 const latestMsg = computed(() => props.messages.newestFirst.value.find(drawable) ?? null)
@@ -118,13 +129,13 @@ interface Edge { key: string; from: string; to: string; d: string; style: Style;
 const edges = computed<Edge[]>(() => {
   const byName = new Map(nodes.value.map((nd) => [nd.name, nd]))
   const pairs = new Map<string, { from: Node; to: Node; rank: number; style: Style; lit: boolean }>()
-  const latest = latestMsg.value ? pairKey(latestMsg.value.from, latestMsg.value.to) : ''
+  const latest = latestMsg.value ? pairKey(fromOf(latestMsg.value), toOf(latestMsg.value)) : ''
   // creation order, so the first pair seen is drawn first
   for (const m of [...props.messages.newestFirst.value].reverse()) {
     if (!drawable(m)) continue
     const s = styleOf[m.state]!
-    const key = pairKey(m.from, m.to)
-    const p = pairs.get(key) ?? { from: byName.get(m.from)!, to: byName.get(m.to)!, rank: -1, style: 'solid' as Style, lit: false }
+    const key = pairKey(fromOf(m), toOf(m))
+    const p = pairs.get(key) ?? { from: byName.get(fromOf(m))!, to: byName.get(toOf(m))!, rank: -1, style: 'solid' as Style, lit: false }
     if (s.rank > p.rank) {
       p.rank = s.rank
       p.style = s.style
@@ -188,7 +199,7 @@ const latestLabel = computed(() => {
       const ny = e.ny * side
       const anchor = Math.abs(nx) > 0.7 ? (nx > 0 ? 'start' : 'end') : 'middle'
       const c = { x: r1(e.mx + nx * dist), y: r1(e.my + ny * dist), anchor }
-      if (fits(c.x, c.y, c.anchor)) return { ...c, text, from: m.from, to: m.to }
+      if (fits(c.x, c.y, c.anchor)) return { ...c, text, from: fromOf(m), to: toOf(m) }
     }
   }
   // No spot is clear of the nodes: draw no label rather than one that
@@ -205,7 +216,7 @@ const latestTime = computed(() => {
 const summary = computed(() => {
   const base = `Message graph of ${props.workspace}: ${nodes.value.length} folders, ${edges.value.length} routes`
   const m = latestMsg.value
-  return m ? `${base}, latest ${m.from} to ${m.to}` : base
+  return m ? `${base}, latest ${fromOf(m)} to ${toOf(m)}` : base
 })
 
 const marker = (e: Edge) => (e.lit || e.latest ? 'green' : e.style === 'solid' ? 'solid' : 'held')

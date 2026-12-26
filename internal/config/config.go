@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -27,6 +28,7 @@ var permissionModes = map[string]bool{
 type Config struct {
 	Port       int         `yaml:"port"`
 	Workspaces []Workspace `yaml:"workspaces"`
+	Links      []Link      `yaml:"links,omitempty"` // empty writes no key: older builds refuse it
 
 	// seen is the hash of the file content at the last Load or Save (a missing
 	// file hashes as empty content). Nil means this Config never touched the
@@ -49,6 +51,38 @@ type Folder struct {
 	Account        string `yaml:"account,omitempty"`         // cswap account, ignored on windows
 	PermissionMode string `yaml:"permission_mode,omitempty"` // empty means "auto"
 	SessionID      string `yaml:"session_id,omitempty"`      // current session
+}
+
+// Link lets the agents of two workspaces message each other, in both
+// directions. Without a link they cannot. A missing skip_approval means that
+// the user approves every message.
+type Link struct {
+	Between      [2]string `yaml:"between,flow"`
+	SkipApproval bool      `yaml:"skip_approval,omitempty"`
+}
+
+// pair is the key of a link, the same for both orders.
+func (l Link) pair() [2]string {
+	if l.Between[0] > l.Between[1] {
+		return [2]string{l.Between[1], l.Between[0]}
+	}
+	return l.Between
+}
+
+// SetLink adds the link between workspaces a and b, or changes it.
+func (c *Config) SetLink(a, b string, skipApproval bool) {
+	c.RemoveLink(a, b)
+	l := Link{Between: [2]string{a, b}}
+	c.Links = append(c.Links, Link{Between: l.pair(), SkipApproval: skipApproval})
+	slices.SortFunc(c.Links, func(x, y Link) int { p, q := x.pair(), y.pair(); return slices.Compare(p[:], q[:]) })
+}
+
+// RemoveLink removes the link between a and b and reports whether there was one.
+func (c *Config) RemoveLink(a, b string) bool {
+	n := len(c.Links)
+	want := Link{Between: [2]string{a, b}}.pair()
+	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return l.pair() == want })
+	return len(c.Links) < n
 }
 
 // DefaultPath returns os.UserConfigDir()/relaydeck/config.yaml.
@@ -106,7 +140,7 @@ func (c *Config) changedOnDisk(path string) bool {
 }
 
 func (c *Config) clone() *Config {
-	out := &Config{Port: c.Port, seen: c.seen, Workspaces: make([]Workspace, len(c.Workspaces))}
+	out := &Config{Port: c.Port, seen: c.seen, Workspaces: make([]Workspace, len(c.Workspaces)), Links: slices.Clone(c.Links)}
 	for i, w := range c.Workspaces {
 		out.Workspaces[i] = Workspace{Name: w.Name, Folders: append([]Folder(nil), w.Folders...)}
 	}
@@ -185,12 +219,17 @@ func (c *Config) Save(path string) error {
 	return nil
 }
 
-// ValidateWith validates c with its workspaces replaced by next.
-func (c *Config) ValidateWith(next []Workspace) error {
-	return (&Config{Port: c.Port, Workspaces: next}).Validate()
+// SetWorkspaces replaces the workspaces and drops the links of those that are
+// gone. A new workspace that gets an old name must not get its permissions.
+func (c *Config) SetWorkspaces(next []Workspace) {
+	c.Workspaces = next
+	has := func(name string) bool {
+		return slices.ContainsFunc(next, func(w Workspace) bool { return w.Name == name })
+	}
+	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return !has(l.Between[0]) || !has(l.Between[1]) })
 }
 
-// Validate checks names, paths, permission modes and the port range.
+// Validate checks names, paths, permission modes, links and the port range.
 func (c *Config) Validate() error {
 	if c.Port < 1024 || c.Port > 65535 {
 		return fmt.Errorf("port %d out of range 1024-65535", c.Port)
@@ -228,6 +267,21 @@ func (c *Config) Validate() error {
 				seenSID[f.SessionID] = id
 			}
 		}
+	}
+	seenLink := map[[2]string]bool{}
+	for _, l := range c.Links {
+		for _, name := range l.Between {
+			if !seenWS[name] {
+				return fmt.Errorf("link %v: unknown workspace %q", l.Between, name)
+			}
+		}
+		if l.Between[0] == l.Between[1] {
+			return fmt.Errorf("link %v must name two different workspaces", l.Between)
+		}
+		if seenLink[l.pair()] {
+			return fmt.Errorf("duplicate link %v", l.Between)
+		}
+		seenLink[l.pair()] = true
 	}
 	return nil
 }
