@@ -1,0 +1,25 @@
+name: macos
+
+# The Go tests on a real Mac. This is not part of ci.yml, because hosted macOS runners
+# often have no free machine: GitHub then cancels the job after 15 minutes. A cancelled
+# run says nothing about the code. Start it again from the Actions tab.
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Monday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build ./cmd/relaydeck
