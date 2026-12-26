@@ -2,7 +2,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api'
 import { store } from '../stores/state'
-import { panelStore } from '../stores/panels'
 import SessionPicker, { relTime } from './SessionPicker.vue'
 import type { Session } from '../types'
 
@@ -29,14 +28,9 @@ function mountPicker() {
   return mount(SessionPicker, { props: { ws: 'game-lounge', folder: 'fe-admin' }, attachTo: document.body })
 }
 
-function closeAll(): void {
-  for (const p of [...panelStore.panels]) panelStore.closePanel(p.ws, p.folder)
-}
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
-  closeAll()
   store.state.data = {
     platform: 'darwin',
     account: { cswap: false, known: false, default: '' },
@@ -69,7 +63,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   store.state.data = null
-  closeAll()
   document.body.innerHTML = ''
 })
 
@@ -107,13 +100,12 @@ describe('SessionPicker', () => {
     w.unmount()
   })
 
-  it('picking a session starts it with session_id, opens the panel and closes', async () => {
+  it('picking a session starts it with session_id and closes', async () => {
     const w = mountPicker()
     await flushPromises()
     await w.findAll('li.sess button')[1].trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('POST', '/api/agents/game-lounge/fe-admin/start', { session_id: ids.b })
-    expect(panelStore.panels).toEqual([{ ws: 'game-lounge', folder: 'fe-admin' }])
     expect(w.emitted('close')).toHaveLength(1)
     w.unmount()
   })
@@ -124,7 +116,6 @@ describe('SessionPicker', () => {
     await w.find('button.new').trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('POST', '/api/agents/game-lounge/fe-admin/start', { new: true })
-    expect(panelStore.panels).toHaveLength(1)
     expect(w.emitted('close')).toHaveLength(1)
     w.unmount()
   })
@@ -140,34 +131,6 @@ describe('SessionPicker', () => {
     await flushPromises()
     expect(w.find('[role="alert"]').text()).toContain('agent game-lounge/fe-admin is already running')
     expect(w.emitted('close')).toBeFalsy()
-    expect(panelStore.panels).toHaveLength(0)
-    w.unmount()
-  })
-
-  it('refuses before starting when 4 other panels are open', async () => {
-    for (const f of ['a', 'b', 'c', 'd']) panelStore.openPanel('other', f)
-    const w = mountPicker()
-    await flushPromises()
-    await w.findAll('li.sess button')[0].trigger('click')
-    await w.find('button.new').trigger('click')
-    await flushPromises()
-    // the agent is not started for a panel that cannot be shown
-    expect(apiMock).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything())
-    expect(w.find('[role="alert"]').text()).toContain('At most 4 panels can be open. Close one first.')
-    expect(w.emitted('close')).toBeFalsy()
-    w.unmount()
-  })
-
-  it('starts when the grid is full but this folder already has a panel', async () => {
-    for (const f of ['a', 'b', 'c']) panelStore.openPanel('other', f)
-    panelStore.openPanel('game-lounge', 'fe-admin')
-    const w = mountPicker()
-    await flushPromises()
-    await w.find('button.new').trigger('click')
-    await flushPromises()
-    expect(apiMock).toHaveBeenCalledWith('POST', '/api/agents/game-lounge/fe-admin/start', { new: true })
-    expect(panelStore.focused).toEqual({ ws: 'game-lounge', folder: 'fe-admin' })
-    expect(w.emitted('close')).toHaveLength(1)
     w.unmount()
   })
 

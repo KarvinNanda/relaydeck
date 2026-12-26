@@ -28,7 +28,6 @@ import type { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { api, ApiError, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
 import { store } from '../stores/state'
-import { panelStore } from '../stores/panels'
 import { acquireMessages } from '../stores/messages'
 import Icon from './Icon.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -39,8 +38,20 @@ import { Recolor, userRows } from '../termcolors'
 import { useWebgl } from '../termrender'
 import { prefs } from '../stores/prefs'
 
-const props = defineProps<{ ws: string; folder: string; focused: boolean; maximized: boolean; canMaximize: boolean }>()
-const emit = defineEmits<{ maximize: []; restore: [] }>()
+// The panel does not know where it sits: the parent closes it, focuses it and
+// maximizes it. A parent without a grid sets showMaximize to false.
+const props = withDefaults(
+  defineProps<{
+    ws: string
+    folder: string
+    focused: boolean
+    maximized: boolean
+    canMaximize: boolean
+    showMaximize?: boolean
+  }>(),
+  { showMaximize: true },
+)
+const emit = defineEmits<{ maximize: []; restore: []; close: []; focus: [] }>()
 
 // Reconnect delays in ms, the same steps as the event socket; the last repeats.
 const backoff = [500, 1000, 2000, 4000, 8000, 10000]
@@ -222,10 +233,6 @@ watch(showWaiting, (v) => {
   if (!v) resetDeliverAsk()
 })
 
-function close(): void {
-  panelStore.closePanel(props.ws, props.folder)
-}
-
 // Gives xterm the keyboard when this panel is the focused one, for example
 // after a click in the sidebar. It does not take focus away from a control of
 // this panel that the user is using (a header button reached with Tab).
@@ -239,7 +246,7 @@ function focusTerm(): void {
 watch(() => props.focused, () => focusTerm(), { flush: 'post' })
 
 function focusMe(): void {
-  if (!props.focused) panelStore.focusPanel(props.ws, props.folder)
+  if (!props.focused) emit('focus')
 }
 
 // ---- file drop and paste ----
@@ -839,7 +846,7 @@ onBeforeUnmount(() => {
             <Icon name="restore" />
           </button>
           <button
-            v-else
+            v-else-if="showMaximize"
             class="ib max-btn"
             type="button"
             aria-label="Maximize"
@@ -854,7 +861,7 @@ onBeforeUnmount(() => {
             type="button"
             aria-label="Close panel"
             title="Close panel. The agent keeps running."
-            @click="close"
+            @click="emit('close')"
           >
             <Icon name="x" />
           </button>

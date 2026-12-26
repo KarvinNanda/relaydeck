@@ -381,14 +381,31 @@ describe('TerminalPanel header', () => {
     expect(w!.find('button[aria-label="Stop agent"]').attributes('disabled')).toBeDefined()
   })
 
-  it('close only closes the view and says so', async () => {
+  it('close asks the parent, says the agent keeps running, and stops nothing', async () => {
     panelStore.openPanel('game-lounge', 'fe-admin')
     await mountPanel()
     const b = w!.find('button[aria-label="Close panel"]')
     expect(b.attributes('title')).toContain('agent keeps running')
     await b.trigger('click')
-    expect(panelStore.panels).toHaveLength(0)
+    expect(w!.emitted('close')).toHaveLength(1)
+    expect(panelStore.panels).toHaveLength(1) // the grid decides, not the panel
     expect(apiMock).not.toHaveBeenCalledWith('POST', expect.stringContaining('/stop'))
+  })
+
+  it('asks for focus when it is used, only while it is not the focused one', async () => {
+    await mountPanel({ focused: false })
+    await w!.find('.pane').trigger('pointerdown')
+    expect(w!.emitted('focus')).toHaveLength(1)
+    await w!.setProps({ focused: true })
+    await w!.find('.pane').trigger('pointerdown')
+    expect(w!.emitted('focus')).toHaveLength(1)
+  })
+
+  it('has no Maximize where the parent has no grid', async () => {
+    await mountPanel()
+    expect(w!.find('button[aria-label="Maximize"]').exists()).toBe(true)
+    await w!.setProps({ showMaximize: false })
+    expect(w!.find('button[aria-label="Maximize"]').exists()).toBe(false)
   })
 
   it('maximize and restore emit events; maximize is off with one panel', async () => {

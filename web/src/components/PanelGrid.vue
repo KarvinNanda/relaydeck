@@ -87,6 +87,8 @@ function maximize(p: PanelKey): void {
           :can-maximize="count > 1 && !phone"
           @maximize="maximize(p)"
           @restore="chosen = null"
+          @close="panelStore.closePanel(p.ws, p.folder)"
+          @focus="panelStore.focusPanel(p.ws, p.folder)"
         />
       </div>
     </div>
