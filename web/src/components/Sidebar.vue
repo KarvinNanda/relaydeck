@@ -7,7 +7,8 @@ import { api, ApiError } from '../api'
 import { store } from '../stores/state'
 import { panelStore } from '../stores/panels'
 import Icon from './Icon.vue'
-import AddFolderDialog, { nameError } from './AddFolderDialog.vue'
+import AddFolderDialog from './AddFolderDialog.vue'
+import AddWorkspaceForm from './AddWorkspaceForm.vue'
 import { statusInfo, statusOrder } from './StatusBadge.vue'
 import type { FolderState, WorkspaceState } from '../types'
 
@@ -104,34 +105,7 @@ async function confirmRemove(): Promise<void> {
 }
 
 // Add workspace: a small inline form.
-const wsForm = reactive({ open: false, name: '', touched: false, submitted: false, sending: false, error: '' })
-const wsInput = ref<HTMLInputElement | null>(null)
-const wsNameError = computed(() => (wsForm.touched || wsForm.submitted ? nameError(wsForm.name) : ''))
-
-async function openWsForm(): Promise<void> {
-  Object.assign(wsForm, { open: true, name: '', touched: false, submitted: false, error: '' })
-  await nextTick()
-  wsInput.value?.focus()
-}
-
-async function addWorkspace(): Promise<void> {
-  wsForm.submitted = true
-  wsForm.error = ''
-  if (nameError(wsForm.name)) {
-    wsInput.value?.focus()
-    return
-  }
-  wsForm.sending = true
-  try {
-    await api('POST', '/api/workspaces', { name: wsForm.name })
-    await store.refresh()
-    wsForm.open = false
-  } catch (e) {
-    wsForm.error = e instanceof ApiError ? e.message : 'Something went wrong. Try again.'
-  } finally {
-    wsForm.sending = false
-  }
-}
+const addingWs = ref(false)
 </script>
 
 <template>
@@ -253,29 +227,8 @@ async function addWorkspace(): Promise<void> {
       <!-- Last in the scroll box: it sits right under the list, and sticks to
            the bottom edge once the list is longer than the sidebar (#96). -->
       <div class="ws-add">
-        <form v-if="wsForm.open" class="ws-form" novalidate @submit.prevent="addWorkspace">
-          <label for="new-ws">Workspace name</label>
-          <input
-            id="new-ws"
-            ref="wsInput"
-            v-model.trim="wsForm.name"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="e.g. game-lounge"
-            :aria-invalid="wsNameError ? 'true' : undefined"
-            :aria-describedby="wsNameError ? 'new-ws-err' : undefined"
-            @blur="wsForm.touched = true"
-            @keydown.esc="wsForm.open = false"
-          >
-          <p v-if="wsNameError" id="new-ws-err" class="err">{{ wsNameError }}</p>
-          <p v-if="wsForm.error" class="srv-err" role="alert"><Icon name="attn" /><span>{{ wsForm.error }}</span></p>
-          <div class="acts">
-            <button class="btn" type="button" @click="wsForm.open = false">Cancel</button>
-            <button class="btn btn-primary" type="submit" :disabled="wsForm.sending"><Icon name="plus" />Add</button>
-          </div>
-        </form>
-        <button v-else class="btn add-ws" type="button" @click="openWsForm"><Icon name="plus" />Add workspace</button>
+        <AddWorkspaceForm v-if="addingWs" @close="addingWs = false" />
+        <button v-else class="btn add-ws" type="button" @click="addingWs = true"><Icon name="plus" />Add workspace</button>
       </div>
     </div>
 
@@ -399,23 +352,12 @@ async function addWorkspace(): Promise<void> {
 @media (max-width: 767px) { .legend { font-size: 14px; gap: var(--s-2) var(--s-6); } }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 
-.ws-form { display: grid; gap: var(--s-2); }
-.ws-form label { font-weight: 600; }
-.ws-form p { margin: 0; }
-.ws-form input {
-  height: var(--control-h); width: 100%; min-width: 0; padding: 0 var(--s-4);
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r);
-}
-.ws-form input::placeholder { color: var(--text-muted); }
-.ws-form input[aria-invalid="true"] { border-color: var(--red); }
-.err { color: var(--red); }
 .srv-err {
   display: flex; gap: var(--s-3); align-items: flex-start;
   padding: var(--s-3) var(--s-4); border-radius: var(--r-sm);
   border: 1px solid var(--red-line); background: var(--red-tint); color: var(--red); overflow-wrap: anywhere;
 }
 .srv-err .i { margin-top: 2px; }
-.ws-form .acts { display: flex; justify-content: flex-end; gap: var(--s-4); margin-top: var(--s-2); }
 .btn:disabled { opacity: .6; cursor: default; }
 
 @media (max-width: 767px) {
@@ -437,7 +379,5 @@ async function addWorkspace(): Promise<void> {
   .side-alert .ib { height: var(--touch-h); min-width: var(--touch-h); }
   .side-alert > .i { margin-top: 15px; }
   .side-alert .msg { padding: 12px 0; }
-  .ws-form input { height: var(--touch-h); font-size: 16px; }
-  .ws-form .acts .btn { flex: 1; justify-content: center; }
 }
 </style>
