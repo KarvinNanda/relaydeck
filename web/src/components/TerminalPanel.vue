@@ -466,9 +466,10 @@ function copySelection(t: Terminal, os: TermOS): void {
 async function createTerm(el: HTMLElement): Promise<void> {
   // The WebGL addon is optional: if its chunk fails to load, the panel
   // still works on xterm's DOM renderer (see termrender.ts).
-  const [{ Terminal }, { FitAddon }, webgl] = await Promise.all([
+  const [{ Terminal }, { FitAddon }, { useClaudeWidths }, webgl] = await Promise.all([
     import('@xterm/xterm'),
     import('@xterm/addon-fit'),
+    import('../termwidth'),
     import('@xterm/addon-webgl').catch(() => null),
   ])
   if (!alive || term) return
@@ -479,6 +480,7 @@ async function createTerm(el: HTMLElement): Promise<void> {
     // WebGL renderer only: a symbol from a wider fallback font is scaled
     // into its cell instead of covering its neighbors (#117).
     rescaleOverlappingGlyphs: true,
+    allowProposedApi: true, // useClaudeWidths needs term.unicode
     cursorBlink: true,
     // OSC 8 hyperlinks from the agent: http and https only. The agent chose
     // the link, so the user sees the real URL and confirms before it opens.
@@ -507,6 +509,9 @@ async function createTerm(el: HTMLElement): Promise<void> {
   })
   fit = new FitAddon()
   term.loadAddon(fit)
+  // Before the first write: rows with emoji get garbled when xterm and
+  // Claude Code disagree on the width of a character.
+  useClaudeWidths(term)
   term.open(el)
   if (webgl) useWebgl(term, () => new webgl.WebglAddon())
   // A thin blue bar at the left edge of each user prompt row, drawn in its
