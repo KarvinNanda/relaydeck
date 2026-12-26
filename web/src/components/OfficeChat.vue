@@ -35,8 +35,14 @@ const sizes: { id: ChatSize; label: string }[] = [
 async function focusChoice(): Promise<void> {
   await nextTick()
   const a = document.activeElement
-  if (!stopped.value || (a && a !== document.body && box.value?.contains(a))) return
-  box.value?.querySelector<HTMLElement>('.stopped .btn-primary')?.focus()
+  // The Stop button that was just clicked is disabled now, and the browser
+  // takes the focus away from it a moment later.
+  const alive = a && a !== document.body && !a.matches(':disabled') && box.value?.contains(a)
+  if (!stopped.value || alive) return
+  // The choices are disabled until the stop request is answered. Until then the
+  // window itself keeps the keyboard, so Esc and Tab work.
+  const choice = box.value?.querySelector<HTMLElement>('.stopped .btn-primary:enabled')
+  ;(choice ?? box.value)?.focus()
 }
 onMounted(focusChoice)
 watch(stopped, focusChoice, { flush: 'post' })
@@ -56,6 +62,7 @@ function onEsc(): void {
     class="chat"
     :class="size"
     role="dialog"
+    tabindex="-1"
     :aria-label="`Chat with ${folder} in ${ws}`"
     :style="{ '--dx': `${from.x}px`, '--dy': `${from.y}px` }"
     @keydown.esc="onEsc"
@@ -94,6 +101,7 @@ function onEsc(): void {
   position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--surface); border: 1px solid var(--border-strong); overflow: hidden;
 }
+.chat:focus { outline: none; }
 .chat > .pane { border: 0; border-radius: 0; }
 .popup {
   left: 50%; top: 50%; width: min(860px, 86%); height: min(560px, 76%); transform: translate(-50%, -50%);

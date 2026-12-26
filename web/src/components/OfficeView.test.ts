@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { strictContext } from '../office/draw/strict-context'
 import { doneStore } from '../stores/done'
 import { folderKey } from '../stores/keys'
@@ -10,6 +10,8 @@ import { store } from '../stores/state'
 import type { DaemonEvent, FolderState, Message, State } from '../types'
 import OfficeView from './OfficeView.vue'
 
+// Like the real panel: its buttons are disabled while a request runs.
+const acting = ref(false)
 // The real terminal needs a socket. The stub keeps what the chat looks for.
 const TerminalStub = defineComponent({
   name: 'TerminalPanel',
@@ -21,9 +23,10 @@ const TerminalStub = defineComponent({
         ?.status === 'stopped'
     return () =>
       h('div', { class: 'pane' }, [
+        h('button', { class: 'stop', disabled: stopped() }),
         h('button', { class: 'x', onClick: () => emit('close') }),
         stopped()
-          ? h('div', { class: 'stopped' }, [h('button', { class: 'btn btn-primary resume' })])
+          ? h('div', { class: 'stopped' }, [h('button', { class: 'btn btn-primary resume', disabled: acting.value })])
           : h('textarea', { class: 'term' }),
       ])
   },
@@ -203,6 +206,28 @@ describe('chat', () => {
     await flushPromises()
     expect(chat().exists()).toBe(false)
     expect(document.activeElement).toBe(b.element)
+  })
+
+  it('an agent stopped with the Stop button: the keyboard goes to Resume, not to the dead button', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    ;(w!.find('.stop').element as HTMLElement).focus()
+    store.state.data!.workspaces[0].folders[0].status = 'stopped'
+    await flushPromises()
+    expect(document.activeElement!.className).toContain('resume')
+  })
+
+  it('while the stop request still runs, the chat itself has the keyboard, so Esc closes it', async () => {
+    await open(TWO())
+    await person('api').trigger('click')
+    ;(w!.find('.stop').element as HTMLElement).focus()
+    acting.value = true
+    store.state.data!.workspaces[0].folders[0].status = 'stopped'
+    await flushPromises()
+    expect(document.activeElement).toBe(chat().element)
+    acting.value = false
+    await chat().trigger('keydown', { key: 'Escape' })
+    expect(chat().exists()).toBe(false)
   })
 
   it('Esc never closes the chat of a running agent, the close button does', async () => {
