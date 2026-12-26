@@ -32,6 +32,8 @@ export function same(a: PanelKey, b: PanelKey): boolean {
 // panels are unmounted: their agents keep running, and showing them again
 // reconnects with a fresh replay.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { doneStore } from '../stores/done'
+import { folderKey } from '../stores/keys'
 import { panelStore } from '../stores/panels'
 import TerminalPanel from './TerminalPanel.vue'
 import LayoutSwitcher from './LayoutSwitcher.vue'
@@ -53,6 +55,11 @@ if (mq) {
 const count = computed(() => panelStore.panels.length)
 const layout = computed(() => (phone.value ? count.value : Math.min(chosen.value ?? count.value, count.value)))
 const shown = computed(() => visiblePanels(panelStore.panels, panelStore.focused, layout.value))
+
+// The terminals the user can really see (not one behind Maximize or a smaller
+// layout), for the "done" rule.
+watch(shown, (list) => doneStore.show('panels', list.map((p) => folderKey(p.ws, p.folder))), { immediate: true })
+onBeforeUnmount(() => doneStore.show('panels', []))
 
 // A panel opened or closed: go back to showing all of them.
 watch(count, () => {
@@ -87,6 +94,8 @@ function maximize(p: PanelKey): void {
           :can-maximize="count > 1 && !phone"
           @maximize="maximize(p)"
           @restore="chosen = null"
+          @close="panelStore.closePanel(p.ws, p.folder)"
+          @focus="panelStore.focusPanel(p.ws, p.folder)"
         />
       </div>
     </div>

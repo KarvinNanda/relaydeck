@@ -1,6 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
+import { doneStore } from '../stores/done'
 import { MAX_PANELS, panelStore, tooManyPanels } from '../stores/panels'
 import PanelGrid from './PanelGrid.vue'
 
@@ -9,12 +10,14 @@ import PanelGrid from './PanelGrid.vue'
 const TerminalStub = defineComponent({
   name: 'TerminalPanel',
   props: { ws: String, folder: String, focused: Boolean, maximized: Boolean, canMaximize: Boolean },
-  emits: ['maximize', 'restore'],
+  emits: ['maximize', 'restore', 'close', 'focus'],
   setup(props, { emit }) {
     return () =>
       h('div', { class: 'tp', 'data-folder': props.folder, 'data-max': String(props.maximized) }, [
         h('button', { class: 'max', onClick: () => emit('maximize') }),
         h('button', { class: 'restore', onClick: () => emit('restore') }),
+        h('button', { class: 'close', onClick: () => emit('close') }),
+        h('button', { class: 'focus', onClick: () => emit('focus') }),
       ])
   },
 })
@@ -67,6 +70,29 @@ describe('PanelGrid', () => {
     expect(w!.text()).not.toContain('sidebar')
     expect(w!.find('.grid').exists()).toBe(false)
     expect(layoutButtons()).toHaveLength(0)
+  })
+
+  it('reports only the terminals it really shows, and none when it goes away', async () => {
+    const show = vi.spyOn(doneStore, 'show')
+    const last = () => show.mock.lastCall
+    open('api', 'web')
+    await mountGrid()
+    expect(last()).toEqual(['panels', ['game-lounge\u0000api', 'game-lounge\u0000web']])
+    await w!.find('[data-folder="web"] .max').trigger('click')
+    expect(last()).toEqual(['panels', ['game-lounge\u0000web']])
+    w!.unmount()
+    w = null
+    expect(last()).toEqual(['panels', []])
+    show.mockRestore()
+  })
+
+  it('closes and focuses the panel that asks for it', async () => {
+    open('api', 'web', 'docs')
+    await mountGrid()
+    await w!.find('[data-folder="api"] .focus').trigger('click')
+    expect(panelStore.focused).toEqual({ ws: 'game-lounge', folder: 'api' })
+    await w!.find('[data-folder="web"] .close').trigger('click')
+    expect(panelStore.panels.map((p) => p.folder)).toEqual(['api', 'docs'])
   })
 
   it.each([

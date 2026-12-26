@@ -125,10 +125,11 @@ func newEnv(t *testing.T, mutate func(*Options)) *testEnv {
 		ExternalOpen: func(context.Context, string, string, map[int]bool) (bool, error) {
 			return false, nil
 		},
-		OwnPIDs:     func() map[int]bool { return map[int]bool{} },
-		CswapStatus: func(context.Context, string) (cswap.Info, error) { return cswap.Info{}, cswap.ErrUnknownFormat },
-		EnterDelay:  10 * time.Millisecond,
-		StopGrace:   3 * time.Second,
+		OwnPIDs:       func() map[int]bool { return map[int]bool{} },
+		CswapStatus:   func(context.Context, string) (cswap.Info, error) { return cswap.Info{}, cswap.ErrUnknownFormat },
+		ClaudeVersion: func(context.Context) (string, error) { return "2.1.358 (Claude Code)", nil },
+		EnterDelay:    10 * time.Millisecond,
+		StopGrace:     3 * time.Second,
 	}
 	if mutate != nil {
 		mutate(&e.opts)

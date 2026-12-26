@@ -195,6 +195,7 @@ func TestStatusFor(t *testing.T) {
 		{Report{Event: "SessionStart"}, "idle", true},
 		{Report{Event: "UserPromptSubmit"}, "busy", true},
 		{Report{Event: "Stop"}, "idle", true},
+		{Report{Event: "Interrupt"}, "idle", true},
 		{Report{Event: "Notification", NotificationType: "idle_prompt"}, "idle", true},
 		{Report{Event: "Notification", NotificationType: "permission_prompt"}, "attention", true},
 		{Report{Event: "Notification", NotificationType: "whatever"}, "attention", true},
@@ -270,5 +271,18 @@ func TestHandlerRejects(t *testing.T) {
 	}
 	if called {
 		t.Error("onEvent called for a rejected request")
+	}
+}
+
+// The hook command and the daemon must both know Interrupt, or the report
+// never arrives.
+func TestInterruptIsForwarded(t *testing.T) {
+	var got Report
+	h := guarded(Handler(func(_ string, r Report) { got = r }))
+	if rec := post(h, `{"event":"Interrupt","session_id":"`+goodID+`"}`); rec.Code != 204 || got.Event != "Interrupt" {
+		t.Fatalf("code %d, report %+v", rec.Code, got)
+	}
+	if err := Run("Interrupt", strings.NewReader("{}"), func(string) string { return "" }, nil); err != nil {
+		t.Fatalf("relaydeck hook Interrupt: %v", err)
 	}
 }
