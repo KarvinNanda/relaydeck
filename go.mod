@@ -9,7 +9,7 @@ require (
 	charm.land/cvt v1.0.1
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/ncruces/zenity v0.10.15
 	github.com/shirou/gopsutil/v4 v4.26.11
