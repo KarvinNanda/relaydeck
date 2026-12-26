@@ -962,3 +962,21 @@ func TestStopSendsExitWhenTheScreenLags(t *testing.T) {
 		t.Fatalf("status %s code %d, want a clean /exit", a.Status(), a.ExitCode())
 	}
 }
+
+// SwapStatus changes the status only while it is still the one the caller
+// saw: a hook that landed in between wins.
+func TestSwapStatusKeepsNewerStatus(t *testing.T) {
+	m := newMgr(t, nil)
+	a := start(t, m, "a")
+	m.SetStatus("a", StatusAttention)
+	if !m.SwapStatus("a", StatusAttention, StatusBusy) || a.Status() != StatusBusy {
+		t.Fatalf("attention was not swapped, status %s", a.Status())
+	}
+	m.SetStatus("a", StatusIdle)
+	if m.SwapStatus("a", StatusAttention, StatusBusy) || a.Status() != StatusIdle {
+		t.Fatalf("a newer idle was overwritten, status %s", a.Status())
+	}
+	if m.SwapStatus("missing", StatusAttention, StatusBusy) {
+		t.Fatal("swapped the status of an unknown agent")
+	}
+}

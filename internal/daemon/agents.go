@@ -103,6 +103,8 @@ func (d *Daemon) start(ws, folder, sessionID string, newSession, checkExternal b
 		CswapPath:    d.opts.CswapPath,
 		RuntimeDir:   runtimeDir,
 		BaseEnv:      d.opts.BaseEnv,
+
+		InterruptHook: d.knowsInterrupt(),
 	})
 	if err != nil {
 		d.reg.forget(id)
@@ -149,6 +151,7 @@ func (d *Daemon) start(ws, folder, sessionID string, newSession, checkExternal b
 func (d *Daemon) watch(a *agent.Agent, t delivery.Target, runtimeDir string, startedAt time.Time) {
 	<-a.Done()
 	d.reg.revoke(a.ID())
+	d.interrupted.Delete(a.ID())
 	// Record the exit first, so the quick-exit backoff is set before the requeue
 	// makes the message visible to delivery.
 	d.life.exited(t, a.ID(), startedAt)
