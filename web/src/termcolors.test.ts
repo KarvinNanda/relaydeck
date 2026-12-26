@@ -21,6 +21,40 @@ describe('Recolor', () => {
     )
   })
 
+  // Claude Code 2.1.358 made the bar #323232 and sets the text color
+  // between the background and the ❯.
+  it('turns the bar blue when a text color comes before the ❯, and keeps that color for the text', () => {
+    const r = new Recolor()
+    expect(r.push(enc(`${E}48;2;50;50;50m${E}38;2;255;255;255m❯ fix the login${E}39m${E}49m`))).toBe(
+      `${E}48;2;30;58;95m${E}38;2;96;165;250m❯${E}38;2;255;255;255m fix the login${E}39m${E}49m`,
+    )
+  })
+
+  it('turns the next rows of a prompt blue, where no ❯ follows', () => {
+    const r = new Recolor()
+    expect(r.push(enc(`${E}48;2;50;50;50m  ${E}38;2;255;255;255mline two`))).toBe(
+      `${E}48;2;30;58;95m  ${E}38;2;255;255;255mline two`,
+    )
+  })
+
+  it('maps the secondary text of 2.1.358 to slate', () => {
+    expect(new Recolor().push(enc(`${E}38;2;168;168;168m(shift+tab to cycle)`))).toBe(
+      `${E}38;2;148;163;184m(shift+tab to cycle)`,
+    )
+  })
+
+  it.each(['0;0;0', '44;44;44', '61;61;61', '50;60;50', '34;92;43'])('leaves the background %s alone', (rgb) => {
+    const s = `${E}48;2;${rgb}m❯ text`
+    expect(new Recolor().push(enc(s))).toBe(s)
+  })
+
+  it('gives the same colors when the output is cut at any byte', () => {
+    const s = `a${E}48;2;50;50;50m${E}38;2;255;255;255m❯ hi${E}49m ${E}38;2;168;168;168mgrey ✅ done`
+    const r = new Recolor()
+    const cut = [...enc(s)].map((b) => r.push(new Uint8Array([b]))).join('')
+    expect(cut).toBe(new Recolor().push(enc(s)))
+  })
+
   it('leaves every other sequence and the agent text alone', () => {
     const r = new Recolor()
     const s = `${E}1;48;2;55;55;55mbold combo${E}38;2;215;119;87m✻ Nesting…${E}0m ● answer`
