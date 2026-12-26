@@ -16,6 +16,8 @@ const fx = vi.hoisted(() => ({
   // the WebGL addon: what it saw, and whether loading it throws (no WebGL2)
   webgl: [] as { term: unknown }[],
   webglThrows: false,
+  // the character width addon: its terminal, and the writes made before it
+  graphemes: [] as { term: unknown; writes: number }[],
 }))
 
 interface FakeTerm {
@@ -119,6 +121,18 @@ vi.mock('@xterm/addon-webgl', () => {
     }
   }
   return { WebglAddon }
+})
+
+vi.mock('@xterm/addon-unicode-graphemes', () => {
+  class UnicodeGraphemesAddon {
+    dispose() {}
+    // Like the real one: xterm refuses term.unicode without this option.
+    activate(t: FakeTerm) {
+      if (!t.options.allowProposedApi) throw new Error('You must set the allowProposedApi option to true')
+      fx.graphemes.push({ term: t, writes: t.write.mock.calls.length })
+    }
+  }
+  return { UnicodeGraphemesAddon }
 })
 
 vi.mock('../api', async (importOriginal) => {
@@ -238,6 +252,7 @@ beforeEach(() => {
   fx.writeCbs = []
   fx.webgl = []
   fx.webglThrows = false
+  fx.graphemes = []
   fx.propose = { cols: 100, rows: 30 }
   sockets = []
   messages = []
@@ -1510,6 +1525,14 @@ describe('TerminalPanel file drop and paste', () => {
     expect(ev.defaultPrevented).toBe(false)
     await flushPromises()
     expect(uploadMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('TerminalPanel character width', () => {
+  it('loads the grapheme width table before the first output is written', async () => {
+    await mountPanel()
+    await replay()
+    expect(fx.graphemes).toEqual([{ term: term(), writes: 0 }])
   })
 })
 
