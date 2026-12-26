@@ -502,7 +502,7 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 
 ### Build and dependencies
 
-- **Dev-only npm audit advisories:** `npm audit` reports picomatch (high) and minimatch and glob (moderate) through vite, vitest, vue-tsc and typescript-eslint. `npm audit --omit=dev` reports 0, because the production dependencies are Vue, xterm.js with its fit and WebGL addons, and a font. These tools do not ship in the binary.
+- **Dev-only npm audit advisories:** `npm audit` reports minimatch and glob (moderate, 2026-12-26) through `@vue/test-utils`, eslint and typescript-eslint. npm offers only a downgrade of `@vue/test-utils` as a fix. `npm audit --omit=dev` reports 0. These tools run on a developer machine and in CI, and do not ship in the binary.
 - The Go binary embeds `internal/webui/dist`. Without `npm run build` that folder holds only `.gitkeep`, the binary still builds, and `/` answers 404.
 
 ## 7. Where to change things
