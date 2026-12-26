@@ -45,7 +45,7 @@ async function add(): Promise<void> {
       type="text"
       autocomplete="off"
       spellcheck="false"
-      placeholder="e.g. game-lounge"
+      placeholder="e.g. shop"
       :aria-invalid="nameErr ? 'true' : undefined"
       :aria-describedby="nameErr ? 'new-ws-err' : undefined"
       @blur="form.touched = true"
