@@ -97,11 +97,12 @@ function pack(cells: number[], width: number, scale: number, o: Options): Packin
   return { height: best[n], from }
 }
 
-// Seats in the lounge per folder, from roomy to tight.
+// Seats in the lounge per folder, from roomy to tight. The spare seats let
+// people change places when everybody is idle.
 const LOUNGES = [
-  { share: 1, until: 'richUntil' },
-  { share: 0.65, until: 'midUntil' },
-  { share: 0.38, until: null },
+  { share: 1, spare: 4, until: 'richUntil' },
+  { share: 0.65, spare: 0, until: 'midUntil' },
+  { share: 0.38, spare: 0, until: null },
 ] as const
 
 function planWith(width: number, height: number, counts: number[], o: Options): Plan {
@@ -111,7 +112,7 @@ function planWith(width: number, height: number, counts: number[], o: Options): 
   let cells: number[] = []
   let p: Packing = { height: Infinity, from: [] }
   for (const l of LOUNGES) {
-    cells = [...counts.map((n) => Math.max(n, 1)), Math.max(2, Math.ceil(total * l.share))]
+    cells = [...counts.map((n) => Math.max(n, 1)), Math.max(2, Math.ceil(total * l.share) + l.spare)]
     for (scale = MAX_SCALE; scale > STOP_SCALE; scale -= SCALE_STEP) {
       p = pack(cells, inner, scale, o)
       if (p.height <= height) break

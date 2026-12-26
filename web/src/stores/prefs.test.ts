@@ -43,18 +43,18 @@ describe('prefs', () => {
   beforeEach(() => loadPrefs(mem() as unknown as Storage))
 
   it('starts from the defaults with empty storage', () => {
-    expect({ ...prefs }).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: FONT_DEFAULT, messagesOpen: false })
+    expect({ ...prefs }).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: FONT_DEFAULT, messagesOpen: false, view: 'panels', chatSize: 'popup' })
     expect([SIDE_MIN, SIDE_MAX, SIDE_DEFAULT, FONT_MIN, FONT_MAX, FONT_DEFAULT]).toEqual([160, 420, 232, 10, 16, 12])
   })
 
   it('loads valid stored values', () => {
-    loadPrefs(mem({ sideWidth: 300, sideHidden: true, termFont: 10, messagesOpen: true }) as unknown as Storage)
-    expect({ ...prefs }).toEqual({ sideWidth: 300, sideHidden: true, termFont: 10, messagesOpen: true })
+    loadPrefs(mem({ sideWidth: 300, sideHidden: true, termFont: 10, messagesOpen: true, view: 'office', chatSize: 'side' }) as unknown as Storage)
+    expect({ ...prefs }).toEqual({ sideWidth: 300, sideHidden: true, termFont: 10, messagesOpen: true, view: 'office', chatSize: 'side' })
   })
 
   it('falls back field by field for bad values', () => {
-    loadPrefs(mem({ sideWidth: 9999, sideHidden: 'yes', termFont: 13, messagesOpen: 1 }) as unknown as Storage)
-    expect({ ...prefs }).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: 13, messagesOpen: false })
+    loadPrefs(mem({ sideWidth: 9999, sideHidden: 'yes', termFont: 13, messagesOpen: 1, view: 'house', chatSize: null }) as unknown as Storage)
+    expect({ ...prefs }).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: 13, messagesOpen: false, view: 'panels', chatSize: 'popup' })
     loadPrefs(mem('{not json') as unknown as Storage)
     expect(prefs.sideWidth).toBe(SIDE_DEFAULT)
     loadPrefs(mem('[1,2]') as unknown as Storage)
@@ -93,7 +93,7 @@ describe('prefs', () => {
     setTermFont(11)
     prefs.messagesOpen = true
     await nextTick()
-    expect(JSON.parse(s.getItem(KEY)!)).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: 11, messagesOpen: true })
+    expect(JSON.parse(s.getItem(KEY)!)).toEqual({ sideWidth: SIDE_DEFAULT, sideHidden: false, termFont: 11, messagesOpen: true, view: 'panels', chatSize: 'popup' })
   })
 
   it("writes only the changed field, so another tab's choice is kept (#81)", async () => {
