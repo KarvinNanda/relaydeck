@@ -9,6 +9,7 @@ import (
 	"github.com/KarvinNanda/relaydeck/internal/config"
 	"github.com/KarvinNanda/relaydeck/internal/delivery"
 	"github.com/KarvinNanda/relaydeck/internal/launch"
+	"github.com/KarvinNanda/relaydeck/internal/notify"
 	"github.com/KarvinNanda/relaydeck/internal/paths"
 )
 
@@ -78,30 +79,89 @@ func (d *Daemon) hasWorkspace(ws string) bool {
 	return false
 }
 
-// commit builds the new workspace list with change, validates it and saves
-// it, then swaps it in. If the file was edited by hand since the last save,
-// change runs on the fresh file, so the edit is kept (config.Config.Update).
-// On any error the live config is unchanged. Caller holds cfgMu.
+// commit builds the new workspace list with change and saves it, see
+// commitConfig. Caller holds cfgMu.
 func (d *Daemon) commit(change func(cur []config.Workspace) ([]config.Workspace, error)) error {
+	return d.commitConfig(func(c *config.Config) error {
+		next, err := change(cloneWorkspaces(c.Workspaces))
+		if err != nil {
+			return err
+		}
+		c.SetWorkspaces(next)
+		return nil
+	})
+}
+
+// commitConfig applies change, validates and saves the config, then swaps it
+// in. If the file was edited by hand since the last save, change runs on the
+// fresh file, so the edit is kept (config.Config.Update). On any error the
+// live config is unchanged. Caller holds cfgMu.
+func (d *Daemon) commitConfig(change func(c *config.Config) error) error {
 	var changeErr error
 	err := d.cfg.Update(d.opts.ConfigPath, func(c *config.Config) error {
-		next, err := change(cloneWorkspaces(c.Workspaces))
-		if err == nil {
-			c.SetWorkspaces(next)
+		changeErr = change(c)
+		if changeErr == nil {
 			if verr := c.Validate(); verr != nil {
-				err = fmt.Errorf("%w: %v", ErrInvalid, verr)
+				changeErr = fmt.Errorf("%w: %v", ErrInvalid, verr)
 			}
 		}
-		changeErr = err
-		return err
+		return changeErr
 	})
 	if err != nil && changeErr == nil {
 		d.log.Error("save config failed", "error", err.Error())
 		return fmt.Errorf("save config: %w", err)
 	}
 	if err == nil {
+		// Always, not only for a changed link: a removed workspace takes its
+		// links along, and a hand edit may have changed them.
+		d.router.SetLinks(routerLinks(d.cfg.Links))
 		// Every open tab reloads its state, not only the one that asked.
 		d.hub.publish(Event{Type: "config"})
+	}
+	return err
+}
+
+func routerLinks(links []config.Link) []notify.Link {
+	out := make([]notify.Link, len(links))
+	for i, l := range links {
+		out[i] = notify.Link{A: l.Between[0], B: l.Between[1], Ask: !l.SkipApproval}
+	}
+	return out
+}
+
+// SetLink lets the agents of workspaces a and b message each other, or changes
+// whether the user approves each of those messages.
+func (d *Daemon) SetLink(a, b string, ask bool) error {
+	d.cfgMu.Lock()
+	defer d.cfgMu.Unlock()
+	err := d.commitConfig(func(c *config.Config) error {
+		for _, ws := range []string{a, b} {
+			if !slices.ContainsFunc(c.Workspaces, func(w config.Workspace) bool { return w.Name == ws }) {
+				return fmt.Errorf("%w: workspace %q", ErrNotFound, ws)
+			}
+		}
+		c.SetLink(a, b, !ask)
+		return nil
+	})
+	if err == nil {
+		d.log.Info("workspace link set", "a", a, "b", b, "ask", ask)
+	}
+	return err
+}
+
+// RemoveLink stops the messages between workspaces a and b. Unread ones are
+// rejected (notify.Router.SetLinks).
+func (d *Daemon) RemoveLink(a, b string) error {
+	d.cfgMu.Lock()
+	defer d.cfgMu.Unlock()
+	err := d.commitConfig(func(c *config.Config) error {
+		if !c.RemoveLink(a, b) {
+			return fmt.Errorf("%w: link between %q and %q", ErrNotFound, a, b)
+		}
+		return nil
+	})
+	if err == nil {
+		d.log.Info("workspace link removed", "a", a, "b", b)
 	}
 	return err
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 
 	"github.com/KarvinNanda/relaydeck/internal/auth"
@@ -32,7 +31,7 @@ type notifyArgs struct {
 // Handlers serves POST /agent/tools/{name}. The caller must be wrapped by
 // auth.Guard.Agent: the identity comes only from the request context, never
 // from the body. whoami maps the agent id to its workspace and folder name.
-func Handlers(r *notify.Router, dir notify.Directory, status func(ws, folder string) string,
+func Handlers(r *notify.Router, status func(ws, folder string) string,
 	whoami func(agentID string) (ws, folder string, ok bool)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /agent/tools/{name}", func(w http.ResponseWriter, req *http.Request) {
@@ -51,7 +50,7 @@ func Handlers(r *notify.Router, dir notify.Directory, status func(ws, folder str
 		var err error
 		switch name := req.PathValue("name"); name {
 		case "list_folders":
-			text = listFolders(dir, status, ws, folder)
+			text = listFolders(r, status, ws, folder)
 		case "notify":
 			var a notifyArgs
 			if derr := json.NewDecoder(req.Body).Decode(&a); derr != nil {
@@ -79,13 +78,16 @@ func Handlers(r *notify.Router, dir notify.Directory, status func(ws, folder str
 	return mux
 }
 
-func listFolders(dir notify.Directory, status func(ws, folder string) string, ws, self string) string {
-	names := append([]string(nil), dir.Folders(ws)...)
-	sort.Strings(names)
-	lines := make([]string, 0, len(names))
-	for _, n := range names {
-		l := fmt.Sprintf("%s (%s)", n, status(ws, n))
-		if n == self {
+func listFolders(r *notify.Router, status func(ws, folder string) string, ws, self string) string {
+	var lines []string
+	for _, t := range r.Targets(ws) {
+		l := fmt.Sprintf("%s (%s)", t.Address, status(t.WS, t.Folder))
+		switch {
+		case t.WS != ws && t.Ask:
+			l += " (another workspace, the user approves each message)"
+		case t.WS != ws:
+			l += " (another workspace)"
+		case t.Folder == self:
 			l += " (you)"
 		}
 		lines = append(lines, l)
@@ -99,9 +101,13 @@ func sendNotify(r *notify.Router, ws, from string, a notifyArgs) (string, error)
 		return "", err
 	}
 	if m.State == notify.StateAwaitingApproval {
-		return fmt.Sprintf("Message %s for %q is held: hop limit reached, waiting for the user to approve.", m.ID, m.To), nil
+		why := "it goes to another workspace"
+		if m.Hop >= notify.HopLimit {
+			why = "hop limit reached"
+		}
+		return fmt.Sprintf("Message %s for %q is held: %s, waiting for the user to approve.", m.ID, a.Target, why), nil
 	}
-	return fmt.Sprintf("Message %s queued for %q (hop %d).", m.ID, m.To, m.Hop), nil
+	return fmt.Sprintf("Message %s queued for %q (hop %d).", m.ID, a.Target, m.Hop), nil
 }
 
 func readMessages(r *notify.Router, ws, agent, agentID string) string {
