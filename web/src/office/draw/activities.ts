@@ -99,7 +99,7 @@ export function atDesk(p: Pen, look: Look, kind: DeskPose, m: Moment): void {
     case 'wait':
       person(p, look, {
         ...base, lean: -0.12, facing: 0, eyes: 'closed', mouth: 'open',
-        handL: [-37, -88], handR: [-11, -88], elbows: [1, 1],
+        handL: [-50, -82], handR: [2, -82], elbows: [1, 1],
       }, q)
       break
     case 'asleep':
