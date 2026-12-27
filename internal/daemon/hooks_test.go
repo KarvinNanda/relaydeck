@@ -111,6 +111,40 @@ func TestSessionEndOfLiveProcess(t *testing.T) {
 	}
 }
 
+// #175: when the process is about to exit, the last status stays until it is
+// gone. Delivery must not type into it, so it reads starting there.
+func TestSessionEndOfLeavingProcess(t *testing.T) {
+	needPTY(t)
+	e := newEnv(t, nil)
+	if err := e.d.StartAgent("w", "a", "", false); err != nil {
+		t.Fatal(err)
+	}
+	id := e.agentID(t, "a")
+	a, _ := e.d.Agent("w", "a")
+	const sid = "11111111-1111-4111-8111-111111111111"
+	forDelivery := func() agent.Status { return agentsAdapter{e.d}.Status("w", "a") }
+	steps := []struct {
+		r              hook.Report
+		want, delivery agent.Status
+	}{
+		{hook.Report{Event: "SessionStart", SessionID: sid}, agent.StatusIdle, agent.StatusIdle},
+		{hook.Report{Event: "SessionEnd", SessionID: sid, Reason: "prompt_input_exit"}, agent.StatusIdle, agent.StatusStarting},
+		// it did not exit after all
+		{hook.Report{Event: "SessionStart", SessionID: sid}, agent.StatusIdle, agent.StatusIdle},
+		{hook.Report{Event: "UserPromptSubmit", SessionID: sid}, agent.StatusBusy, agent.StatusBusy},
+		{hook.Report{Event: "SessionEnd", SessionID: sid, Reason: "other"}, agent.StatusBusy, agent.StatusStarting},
+	}
+	for _, s := range steps {
+		e.d.onHook(id, s.r)
+		if got := a.Status(); got != s.want {
+			t.Fatalf("after %+v status = %s, want %s", s.r, got, s.want)
+		}
+		if got := forDelivery(); got != s.delivery {
+			t.Fatalf("after %+v delivery sees %s, want %s", s.r, got, s.delivery)
+		}
+	}
+}
+
 // #41: a message read in a turn that never reached Stop is queued again when
 // the agent process exits. After the Stop hook it is final.
 func TestReadMessagesRequeuedWhenAgentExitsBeforeStop(t *testing.T) {
