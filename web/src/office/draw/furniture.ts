@@ -11,7 +11,7 @@ export interface Theme {
   dark: string // floor and sign
 }
 
-export type ShapeName = 'diamond' | 'triangle' | 'star' | 'heart' | 'hexagon' | 'drop' | 'bolt' | 'moon'
+export type ShapeName = 'diamond' | 'crown' | 'star' | 'heart' | 'hexagon' | 'drop' | 'bolt' | 'moon'
 
 // A workspace has a colour and a shape, so nobody has to tell colours apart.
 export interface RoomTheme extends Theme {
@@ -22,7 +22,7 @@ export interface RoomTheme extends Theme {
 // all: see colours.test.ts before you change one.
 export const THEMES: readonly RoomTheme[] = [
   { shape: 'diamond', color: '#6aa8ff', wall: '#2b4469', panel: '#223b5e', dark: '#162b4a' },
-  { shape: 'triangle', color: '#ef6c05', wall: '#623721', panel: '#572e17', dark: '#44200c' },
+  { shape: 'crown', color: '#ef6c05', wall: '#623721', panel: '#572e17', dark: '#44200c' },
   { shape: 'star', color: '#e7e8c2', wall: '#454536', panel: '#3b3c2d', dark: '#2c2c1f' },
   { shape: 'heart', color: '#b38c97', wall: '#4f3e43', panel: '#46353a', dark: '#35272b' },
   { shape: 'hexagon', color: '#a4d8fe', wall: '#314756', panel: '#283d4c', dark: '#1b2e3b' },

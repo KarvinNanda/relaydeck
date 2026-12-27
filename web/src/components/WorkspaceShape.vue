@@ -6,10 +6,10 @@ import type { RoomTheme, ShapeName } from '../office/draw/furniture'
 
 defineProps<{ theme: RoomTheme }>()
 
-// No circle and no square: those mean "stopped" and "stop".
+// No circle, square or triangle: those mean "stopped", "stop" and "needs you".
 const PATHS: Record<ShapeName, string> = {
   diamond: 'M12 2 22 12 12 22 2 12Z',
-  triangle: 'M12 3 23 21H1Z',
+  crown: 'M2 20V6l5.5 5.5L12 3l4.5 8.5L22 6v14Z',
   star: 'm12 1.5 3.2 7 7.6.8-5.7 5.1 1.6 7.5L12 18l-6.7 3.9 1.6-7.5L1.2 9.3l7.6-.8Z',
   heart: 'M12 21.5C4 15 1.5 11.5 1.5 8A5.5 5.5 0 0 1 12 5.5 5.5 5.5 0 0 1 22.5 8c0 3.5-2.5 7-10.5 13.5Z',
   hexagon: 'M7 2h10l6 10-6 10H7L1 12Z',
