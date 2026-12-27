@@ -7,7 +7,7 @@ import { atDesk, inLounge, onFeet, type DeskPose } from './activities'
 import { chair, consoleGame, desk } from './furniture'
 import { at, house, type HouseRoom } from './house'
 import { createLight, playing } from './light'
-import { lookOf, type Look } from './look'
+import { dressed, lookOf, type Look } from './look'
 import { createPen, type Pen } from './pen'
 
 const AT_DESK: Record<Person['status'], DeskPose> = {
@@ -31,15 +31,16 @@ export function createPicture(cv: HTMLCanvasElement): Picture | null {
   const p = createPen(c)
   const backPen = createPen(b)
   const light = createLight()
-  const looks = new Map<number, Look>()
+  const looks = new Map<string, Look>()
   let plan: Plan
   let rooms: readonly HouseRoom[] = []
   let ratio = 1
   let lit: number[] = [] // per room: 1 when somebody works, fades to 0
 
-  function look(n: number): Look {
-    let l = looks.get(n)
-    if (!l) looks.set(n, (l = lookOf(n)))
+  function look(n: number, color: string): Look {
+    const key = n + color
+    let l = looks.get(key)
+    if (!l) looks.set(key, (l = dressed(lookOf(n), color, n)))
     return l
   }
 
@@ -111,7 +112,7 @@ export function createPicture(cv: HTMLCanvasElement): Picture | null {
 
   function body(world: World, q: Person, t: number): void {
     const s = plan.scale
-    const l = look(q.look)
+    const l = look(q.look, rooms[q.room].theme.color)
     const m = { t, seed: q.seed }
     if (q.path[0]?.lift) cabin(p, plan, q.y)
     at(p, q.x, q.y, s, () => {

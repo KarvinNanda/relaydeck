@@ -11,19 +11,28 @@ export interface Theme {
   dark: string // floor and sign
 }
 
-export const THEMES: readonly Theme[] = [
-  { color: '#6aa8ff', wall: '#364574', panel: '#2f3c67', dark: '#243058' },
-  { color: '#ffc04d', wall: '#6a4a38', panel: '#5d4030', dark: '#46301f' },
-  { color: '#ff8cc0', wall: '#573f63', panel: '#4b3556', dark: '#392742' },
-  { color: '#5fd3a8', wall: '#2f5a58', panel: '#284d4c', dark: '#1d3b3b' },
-  { color: '#ff9270', wall: '#6b4148', panel: '#5d373e', dark: '#46272d' },
-  { color: '#b79bff', wall: '#463f78', panel: '#3c3668', dark: '#2c2850' },
-  { color: '#7fd4ee', wall: '#33566f', panel: '#2b4960', dark: '#1f3749' },
-  { color: '#d3dc6a', wall: '#4f5836', panel: '#444c2e', dark: '#323822' },
+export type ShapeName = 'diamond' | 'crown' | 'star' | 'heart' | 'hexagon' | 'drop' | 'bolt' | 'moon'
+
+// A workspace has a colour and a shape, so nobody has to tell colours apart.
+export interface RoomTheme extends Theme {
+  shape: ShapeName
+}
+
+// The colours also stay apart with a colour blindness, the first three most of
+// all: see colours.test.ts before you change one.
+export const THEMES: readonly RoomTheme[] = [
+  { shape: 'diamond', color: '#6aa8ff', wall: '#2b4469', panel: '#223b5e', dark: '#162b4a' },
+  { shape: 'crown', color: '#ef6c05', wall: '#623721', panel: '#572e17', dark: '#44200c' },
+  { shape: 'star', color: '#e7e8c2', wall: '#454536', panel: '#3b3c2d', dark: '#2c2c1f' },
+  { shape: 'heart', color: '#b38c97', wall: '#4f3e43', panel: '#46353a', dark: '#35272b' },
+  { shape: 'hexagon', color: '#a4d8fe', wall: '#314756', panel: '#283d4c', dark: '#1b2e3b' },
+  { shape: 'drop', color: '#b2ff6a', wall: '#354b22', panel: '#2c4219', dark: '#1f320e' },
+  { shape: 'bolt', color: '#f572da', wall: '#5b3452', panel: '#512b48', dark: '#3e1e37' },
+  { shape: 'moon', color: '#35dcab', wall: '#114f3c', panel: '#024633', dark: '#003426' },
 ]
 export const LOUNGE: Theme = { color: '#ffb27a', wall: '#4b3c5c', panel: '#433552', dark: '#2f2540' }
 
-export function themeOf(n: number): Theme {
+export function themeOf(n: number): RoomTheme {
   return THEMES[n % THEMES.length]
 }
 

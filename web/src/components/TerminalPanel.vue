@@ -5,11 +5,6 @@
 // this, so xterm draws the same grid the PTY has.
 export const MIN_COLS = 60
 export const MIN_ROWS = 10
-
-// The text of daemon.ErrDraft (internal/daemon/daemon.go): the 409 that
-// POST .../stop answers when the input box holds an unsent draft. Other 409s
-// (for example "not running") must not offer Stop anyway.
-export const DRAFT_ERROR = 'agent has an unsent draft; clear it or use force'
 </script>
 
 <script setup lang="ts">
@@ -22,11 +17,11 @@ export const DRAFT_ERROR = 'agent has an unsent draft; clear it or use force'
 // {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}.
 // The server clamps sizes (see MIN_COLS and MIN_ROWS), so the panel always
 // sends the size it really fits.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, useSlots } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { api, ApiError, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
+import { api, ApiError, DRAFT_ERROR, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
 import { store } from '../stores/state'
 import { acquireMessages } from '../stores/messages'
 import Icon from './Icon.vue'
@@ -138,10 +133,15 @@ function measureScroll(): void {
   moreRight.value = !!el && el.scrollWidth - el.clientWidth - el.scrollLeft > 1
 }
 const tight = ref(false)
+// The name of the workspace (slot "where") takes the room of the account.
+const WHERE = 100
+const slots = useSlots()
+const noAccount = ref(false)
 function measure(): void {
   const w = pane.value?.getBoundingClientRect().width ?? 0
   narrow.value = w > 0 && w <= NARROW
   tight.value = w > 0 && w <= TIGHT
+  noAccount.value = w > 0 && w <= TIGHT + (slots.where ? WHERE : 0)
 }
 
 // ---- header actions ----
@@ -750,6 +750,8 @@ onMounted(() => {
   })
 })
 
+defineExpose({ focus: focusTerm })
+
 onBeforeUnmount(() => {
   alive = false
   held.release()
@@ -785,13 +787,14 @@ onBeforeUnmount(() => {
     <div ref="header" class="ph">
       <div class="ph-1">
         <span class="ph-name" :title="sessionText ? `${folder} · ${sessionText}` : folder">{{ folder }}</span>
+        <slot name="where" />
         <StatusBadge :status="status" />
         <!-- One header row: these give way first, so the name, the status and
              the buttons always show. A narrow panel drops the session (it is
              in the name's tooltip), a very narrow one the account too: a
              stub like "# 5..." only makes the user guess. -->
         <span class="ph-meta">
-          <span v-if="!windows && !tight" class="acct"><Icon name="user" /><b v-if="f?.account">{{ f.account }}</b><template v-else>no account</template></span>
+          <span v-if="!windows && !noAccount" class="acct"><Icon name="user" /><b v-if="f?.account">{{ f.account }}</b><template v-else>no account</template></span>
           <span v-if="!windows && f?.on_default_login" class="warn-inline" title="On default login: a cswap switch will move it">
             <Icon name="attn" />on default login
           </span>
