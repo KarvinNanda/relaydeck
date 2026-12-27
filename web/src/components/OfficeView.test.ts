@@ -191,6 +191,17 @@ describe('whose person it is', () => {
     expect(shapes.every((s) => s.attributes('aria-hidden') === 'true')).toBe(true)
   })
 
+  it('the shape is smaller when people are small, so it does not cover them', async () => {
+    const mark = () => parseInt((person('web').element as HTMLElement).style.getPropertyValue('--mark'))
+    await open(TWO())
+    const large = mark()
+    w!.unmount()
+    size = { w: 375, h: 600 }
+    await open(TWO())
+    expect(large).toBe(20)
+    expect(mark()).toBeLessThan(18)
+  })
+
   it('people carry the shape in the lounge, where the sign of their room is far away', async () => {
     await open(TWO())
     expect(marked()).toEqual(['one / web: idle', 'two / api: stopped'])

@@ -285,7 +285,7 @@ function place(): void {
       const away = q.place === 'lounge'
       if (mark.hidden === away) mark.hidden = !away
       const css =
-        `--band:${p.band}px;z-index:${walks ? 0 : 1};width:${Math.round(w - 4)}px;height:${Math.round(h + p.band)}px;` +
+        `--band:${p.band}px;--mark:${Math.round(Math.max(13, Math.min(20, 16 * p.scale)))}px;z-index:${walks ? 0 : 1};width:${Math.round(w - 4)}px;height:${Math.round(h + p.band)}px;` +
         `padding-top:${Math.round(h + 5)}px;transform:translate(${Math.round(x - w / 2 + 2)}px,${Math.round(q.y - h)}px)`
       if (el.dataset.at !== css) {
         el.dataset.at = css
@@ -522,8 +522,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 /* in the lounge: the shape of the own workspace, above the label */
 .mark {
   position: absolute; left: 3px; bottom: calc(var(--band) + 5px); display: grid; place-items: center;
-  width: 20px; height: 20px; border-radius: var(--r); background: rgba(9, 13, 28, .82);
+  width: var(--mark); height: var(--mark); border-radius: var(--r-sm); background: rgba(9, 13, 28, .82);
 }
+.mark .shape { width: 70%; height: 70%; }
 .mark[hidden] { display: none; }
 .label { display: flex; align-items: flex-start; gap: var(--s-2); padding: 0 3px; font-size: 12px; line-height: 15px; border-radius: var(--r-sm); }
 .label .i { width: 11px; height: 11px; margin-top: 2px; }
