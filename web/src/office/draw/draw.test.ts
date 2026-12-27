@@ -6,7 +6,7 @@ import type { Status } from '../status'
 import { atDesk, inLounge, onFeet, type DeskPose, type StandPose } from './activities'
 import { chair, consoleGame, desk, furniture, LOUNGE, themeOf, THEMES } from './furniture'
 import { house } from './house'
-import { HAND_MADE, lookOf } from './look'
+import { dressed, HAND_MADE, lookOf, type Look } from './look'
 import { createPen, shade } from './pen'
 import { strictContext } from './strict-context'
 
@@ -67,6 +67,55 @@ describe('people', () => {
         }
       }
     }
+  })
+})
+
+describe('clothes in the colour of the workspace', () => {
+  const inRoom = (room: number) => LOOKS.map((n) => dressed(lookOf(n), themeOf(room).color, n))
+
+  it('change only colours, so people stay who they are', () => {
+    const who = ({ skin, hair, hairColor, outfit, w, h, extras }: Look) => ({ skin, hair, hairColor, outfit, w, h, extras })
+    expect(inRoom(0).map(who)).toEqual(LOOKS.map((n) => who(lookOf(n))))
+  })
+
+  it('have at most three shades in one room, and no shade of another room', () => {
+    const shades = THEMES.map((_, i) => new Set(inRoom(i).map((l) => l.top)))
+    for (const s of shades) expect(s.size).toBeLessThanOrEqual(3)
+    expect(new Set(shades.flatMap((s) => [...s])).size).toBe(shades.reduce((n, s) => n + s.size, 0))
+  })
+
+  it('an overall is dyed whole, because its bib hides the top', () => {
+    const overalls = inRoom(1).filter((l) => l.outfit === 'overall')
+    expect(overalls.length).toBeGreaterThan(0)
+    for (const l of overalls) expect(l.pants).toBe(l.top)
+  })
+
+  it('are drawn in every pose', () => {
+    for (let room = 0; room < THEMES.length; room++) {
+      for (const [n, l] of inRoom(room).entries()) {
+        const m = { t: 1.3, seed: n }
+        drawn((p) => atDesk(p, l, 'work', m))
+        drawn((p) => onFeet(p, l, 'walk', 1, m))
+        drawn((p) => inLounge(p, l, 'nap', { station: 'bed', left: true, mate: false, gap: 0, flip: 1 }, m))
+      }
+    }
+  })
+
+  it('a sleeping person has a blanket in the colour of the workspace, in a lab coat too', () => {
+    const lab = LOOKS.find((n) => lookOf(n).outfit === 'lab')!
+    const l = dressed(lookOf(lab), themeOf(1).color, lab)
+    const c = strictContext()
+    const fills: string[] = []
+    const spy = new Proxy(c, {
+      get: (t, k) => Reflect.get(t, k),
+      set(t, k, v) {
+        if (k === 'fillStyle') fills.push(v)
+        return Reflect.set(t, k, v)
+      },
+    })
+    inLounge(createPen(spy), l, 'nap', { station: 'bed', left: true, mate: false, gap: 0, flip: 1 }, { t: 1.3, seed: 1 })
+    expect(fills).toContain(shade(l.top, 0.9))
+    expect(fills).not.toContain(shade('#8d9ac0', 0.9))
   })
 })
 

@@ -118,14 +118,14 @@ async function open(data: State): Promise<VueWrapper> {
   return w
 }
 const labels = () => w!.findAll('.person').map((b) => b.attributes('aria-label'))
-const person = (name: string) => w!.find(`.person[aria-label^="${name},"]`)
+const person = (name: string) => w!.find(`.person[aria-label^="${name} in "]`)
 const chat = () => w!.find('.chat')
 const TWO = () => office(['one', [folder('api', 'busy'), folder('web', 'idle', { pending: 2 })]], ['two', [folder('api', 'stopped')]])
 
 describe('people and rooms', () => {
   it('has one button per person with name, status and unread messages, in workspace and folder order', async () => {
     await open(TWO())
-    expect(labels()).toEqual(['api, working. Open chat', 'web, idle, 2 waiting. Open chat', 'api, stopped. Open chat'])
+    expect(labels()).toEqual(['api in one, working. Open chat', 'web in one, idle, 2 waiting. Open chat', 'api in two, stopped. Open chat'])
     expect(w!.findAll('section h2').map((x) => x.text())).toEqual(['one', 'two'])
     expect(document.querySelector('.counts')!.textContent).toContain('1working')
   })
@@ -134,24 +134,24 @@ describe('people and rooms', () => {
     await open(TWO())
     store.state.data!.workspaces[0].folders[1].status = 'attention'
     await nextTick()
-    expect(labels()[1]).toBe('web, needs you, 2 waiting. Open chat')
+    expect(labels()[1]).toBe('web in one, needs you, 2 waiting. Open chat')
   })
 
   it('an open trust dialog needs you', async () => {
     await open(office(['one', [folder('api', 'starting', { screen: 'trust' })]]))
-    expect(labels()).toEqual(['api, needs you. Open chat'])
+    expect(labels()).toEqual(['api in one, needs you. Open chat'])
   })
 
   it('done shows until the user opens the chat', async () => {
     vi.spyOn(doneStore, 'has').mockImplementation((_ws, f) => f === 'web')
     await open(TWO())
-    expect(labels()[1]).toBe('web, done, 2 waiting. Open chat')
+    expect(labels()[1]).toBe('web in one, done, 2 waiting. Open chat')
   })
 
   it('shows names as text, never as HTML', async () => {
     await open(office(['one', [folder('<img src=x>', 'busy')]]))
     expect(w!.find('.person img').exists()).toBe(false)
-    expect(w!.find('.person').attributes('title')).toBe('<img src=x>: working')
+    expect(w!.find('.person').attributes('title')).toBe('one / <img src=x>: working')
   })
 
   it('a workspace without folders offers to add one, and no workspace at all too', async () => {
@@ -177,6 +177,27 @@ describe('people and rooms', () => {
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null as never)
     await open(TWO())
     expect(w!.text()).toContain('This browser cannot draw the office.')
+  })
+})
+
+describe('whose person it is', () => {
+  const marked = () => w!.findAll('.person').filter((b) => !(b.find('.mark').element as HTMLElement).hidden).map((b) => b.attributes('title'))
+
+  it('every room has its own shape on the sign, hidden from screen readers', async () => {
+    await open(TWO())
+    const shapes = w!.findAll('.sign h2 .shape')
+    expect(shapes).toHaveLength(2)
+    expect(shapes[0].find('path').attributes('d')).not.toBe(shapes[1].find('path').attributes('d'))
+    expect(shapes.every((s) => s.attributes('aria-hidden') === 'true')).toBe(true)
+  })
+
+  it('people carry the shape in the lounge, where the sign of their room is far away', async () => {
+    await open(TWO())
+    expect(marked()).toEqual(['one / web: idle', 'two / api: stopped'])
+    store.state.data!.workspaces[0].folders[1].status = 'busy'
+    await flushPromises()
+    await run(0.1)
+    expect(marked()).toEqual(['two / api: stopped'])
   })
 })
 

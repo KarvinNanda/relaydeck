@@ -4,11 +4,14 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { store } from '../stores/state'
 import { prefs, type ChatSize } from '../stores/prefs'
+import type { RoomTheme } from '../office/draw/furniture'
 import TerminalPanel from './TerminalPanel.vue'
+import WorkspaceShape from './WorkspaceShape.vue'
 
 const props = defineProps<{
   ws: string
   folder: string
+  theme: RoomTheme // of the workspace
   size: ChatSize // the size it really has (see OfficeView)
   phone: boolean // always full, so there is nothing to choose
   sideFits: boolean
@@ -68,6 +71,7 @@ function onEsc(): void {
     @keydown.esc="onEsc"
   >
     <div v-if="!phone" class="bar">
+      <WorkspaceShape :theme="theme" />
       <span class="where">{{ ws }} / {{ folder }}</span>
       <div class="seg" role="group" aria-label="Chat size">
         <button
@@ -117,7 +121,7 @@ function onEsc(): void {
 .full { inset: 0; border: 0; }
 
 .bar {
-  display: flex; align-items: center; gap: var(--s-6); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
   border-bottom: 1px solid var(--border); background: var(--bg);
 }
 .where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }

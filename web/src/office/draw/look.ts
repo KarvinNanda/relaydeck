@@ -89,3 +89,27 @@ export function lookOf(n: number): Look {
     scarf: TOPS[(n * 3) % TOPS.length],
   }
 }
+
+// dressed gives a person clothes in the colour of the workspace. The kind of
+// clothes, the hair and the body stay, so a person can still be recognised.
+// Three close shades only: how light a colour is also tells workspaces apart.
+export function dressed(l: Look, color: string, n: number): Look {
+  const top = tone(color, [1, 0.92, 1.05][n % 3])
+  return {
+    ...l,
+    top,
+    pants: l.outfit === 'overall' ? top : tone(color, 0.42), // the bib of an overall hides the top
+    hat: tone(color, 0.62),
+    scarf: tone(color, 1.2),
+  }
+}
+
+// tone darkens a colour (k under 1) or mixes white into it (k over 1).
+function tone(hex: string, k: number): string {
+  const part = (i: number): string => {
+    const v = parseInt(hex.slice(i, i + 2), 16)
+    const x = k <= 1 ? v * k : v + (255 - v) * (k - 1) * 2
+    return Math.round(x).toString(16).padStart(2, '0')
+  }
+  return `#${part(1)}${part(3)}${part(5)}`
+}
