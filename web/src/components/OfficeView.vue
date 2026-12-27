@@ -22,11 +22,13 @@ import AddWorkspaceForm from './AddWorkspaceForm.vue'
 import Icon, { type IconName } from './Icon.vue'
 import OfficeChat from './OfficeChat.vue'
 import { statusInfo } from './StatusBadge.vue'
+import StopAgents from './StopAgents.vue'
 import WorkspaceShape from './WorkspaceShape.vue'
 
 const PHONE = 768 // under this width the chat is always full
 const SIDE_MIN = 480 // for the chat and for the office next to it
 const TRUST_MS = 5000
+const NOTICE_MS = 4000
 const PANELS = 'Open Panels'
 
 // ---- rooms and people, from the state ----
@@ -145,6 +147,10 @@ function signStyle(i: number): Record<string, string> {
   if (!r) return {}
   return { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.head - 2}px` }
 }
+// The name of the workspace needs the room more than the words on the buttons.
+function signClass(w: number): Record<string, boolean> {
+  return { narrow: phone.value || w < 300, slim: w < (phone.value ? 250 : 200), tiny: w < 150 }
+}
 function emptyStyle(i: number): Record<string, string> {
   const c = plan.value?.rooms[i]?.cells[0]
   return c ? { left: `${c.x - 70}px`, top: `${c.y - 52}px` } : {}
@@ -181,6 +187,41 @@ async function closeChat(): Promise<void> {
 watch(rooms, (list) => {
   if (chat.value && !list.some((r) => r.folders.some((f) => f.key === chatKey.value))) chat.value = null
 })
+
+// ---- stop agents of one workspace ----
+
+const stopping = ref<string | null>(null) // the workspace whose list is open
+const stopButtons = new Map<string, HTMLElement>()
+const stopRoom = computed(() => {
+  const i = rooms.value.findIndex((r) => r.name === stopping.value)
+  const at = plan.value?.rooms[i]
+  return i < 0 || !at ? null : { ...rooms.value[i], at: phone.value ? null : { x: at.x + 8, y: at.y + at.head + 4 } }
+})
+// Removed in another tab.
+watch(stopRoom, (r) => {
+  if (!r) stopping.value = null
+})
+
+const canStop = (r: { folders: FolderView[] }) => r.folders.some((f) => f.status !== 'stopped')
+function toggleStop(r: { name: string; folders: FolderView[] }): void {
+  if (stopping.value === r.name) void closeStop()
+  else if (canStop(r)) stopping.value = r.name
+}
+async function closeStop(): Promise<void> {
+  const ws = stopping.value
+  stopping.value = null
+  await nextTick()
+  if (ws) stopButtons.get(ws)?.focus({ preventScroll: true })
+}
+
+// say shows one line in the top bar for a moment.
+const notice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function say(text: string): void {
+  notice.value = text
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => (notice.value = ''), NOTICE_MS)
+}
 
 // ---- workspace, folder and message controls ----
 
@@ -376,6 +417,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   stopEvents()
   clearInterval(trustTimer)
+  clearTimeout(noticeTimer)
   cancelAnimationFrame(frameId)
 })
 </script>
@@ -383,6 +425,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="area" class="office" :class="{ off: offline }">
     <Teleport defer to="#layout-slot">
+      <div class="say"><p class="notice" role="status">{{ notice }}</p></div>
       <ul class="counts" aria-label="Agents">
         <li v-for="c in counts" :key="c.word" :class="{ zero: c.n === 0 }" :title="c.word">
           <Icon :name="c.icon" :class="c.cls" /><b>{{ c.n }}</b><span class="w">{{ c.word }}</span>
@@ -406,7 +449,7 @@ onBeforeUnmount(() => {
 
       <div v-else-if="plan" class="over" :inert="covered || undefined">
         <section v-for="(r, i) in rooms" :key="r.name" :aria-label="`Workspace ${r.name}`">
-          <div class="sign" :class="{ narrow: plan.rooms[i].w < 230 }" :style="signStyle(i)">
+          <div class="sign" :class="signClass(plan.rooms[i].w)" :style="signStyle(i)">
             <h2>
               <WorkspaceShape :theme="r.theme" />
               <button
@@ -417,6 +460,19 @@ onBeforeUnmount(() => {
                 @click="store.ui.workspace = r.name"
               >{{ r.name }}</button>
             </h2>
+            <!-- not disabled: the focus comes back here after the last one is stopped -->
+            <button
+              v-if="r.folders.length > 0"
+              :ref="(el) => keep(stopButtons, r.name, el)"
+              class="stopb"
+              type="button"
+              aria-haspopup="dialog"
+              :aria-expanded="stopping === r.name"
+              :aria-disabled="canStop(r) ? undefined : 'true'"
+              :aria-label="`Stop agents in ${r.name}`"
+              :title="canStop(r) ? `Stop agents in ${r.name}` : 'All agents are stopped'"
+              @click="toggleStop(r)"
+            ><Icon name="stopsq" /><span class="short">Stop<span class="long"> agents</span></span></button>
             <button
               v-if="r.awaiting > 0"
               class="held"
@@ -461,6 +517,17 @@ onBeforeUnmount(() => {
           <button class="btn btn-primary" type="button" @click="addingWs = true"><Icon name="plus" />Workspace</button>
         </div>
       </div>
+      <StopAgents
+        v-if="stopRoom"
+        :key="stopRoom.name"
+        :ws="stopRoom.name"
+        :theme="stopRoom.theme"
+        :at="stopRoom.at"
+        :opener="stopButtons.get(stopRoom.name) ?? null"
+        :words="WORDS"
+        @stopped="(n) => say(`Stopped ${n} ${n === 1 ? 'agent' : 'agents'} in ${stopRoom!.name}.`)"
+        @close="closeStop"
+      />
     </div>
     <p v-if="offline" class="offline" role="status"><Icon name="attn" />Disconnected. This is the last known state.</p>
 
@@ -502,14 +569,18 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .sign .name[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .sign.lounge { gap: var(--s-3); }
 .sign.lounge span { color: #c9bfd6; white-space: nowrap; }
-.held, .plus {
+.held, .plus, .stopb {
   display: inline-flex; align-items: center; gap: var(--s-2); flex: none; height: 24px; padding: 0 var(--s-4);
   border: 0; border-radius: var(--r-sm); background: rgba(255, 255, 255, .1); color: var(--text);
 }
 .held { background: var(--amber); color: var(--on-accent); font-weight: 700; }
 .plus { margin-left: auto; }
 .plus:hover { background: rgba(255, 255, 255, .22); }
-.narrow .plus span, .narrow .held span { display: none; }
+.stopb .i { color: var(--red); }
+.stopb:hover { background: rgba(255, 255, 255, .22); }
+.stopb[aria-disabled] { opacity: .45; cursor: default; }
+.narrow .plus span, .narrow .held span, .narrow .long, .slim .short { display: none; }
+.tiny .plus { display: none; } /* folders can also be added in Panels */
 
 /* people: the button covers the place, its label sits under the feet */
 .person {
@@ -559,6 +630,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 }
 
 /* top bar */
+.say { position: relative; align-self: stretch; }
+.notice {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 20; margin: 0; padding: var(--s-2) var(--s-5);
+  border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); white-space: nowrap; pointer-events: none;
+}
+.notice:empty { clip-path: inset(50%); }
 .counts { display: flex; gap: var(--s-6); margin: 0; padding: 0; list-style: none; }
 .counts li { display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 .counts .w { color: var(--text-muted); }
@@ -581,11 +658,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   .add-ws { margin: 0; }
   .add-ws > .btn { width: 52px; justify-content: center; gap: var(--s-1); padding: 0; }
   .phone-only { display: block; }
+  .notice { position: fixed; inset: 8px var(--gutter-mobile) auto; transform: none; padding: var(--s-5) var(--s-6); white-space: normal; }
   .add-ws .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* placed from the edge of the screen, not from the small button */
   .add-ws { position: static; }
   .pop { right: var(--gutter-mobile); top: auto; margin-top: 6px; width: calc(100vw - 2 * var(--gutter-mobile)); }
-  .sign .name, .held, .plus { height: 42px; line-height: 42px; }
-  .plus { min-width: 44px; justify-content: center; }
+  .sign .name, .held, .plus, .stopb { height: 42px; line-height: 42px; }
+  .plus, .stopb { min-width: 44px; justify-content: center; }
 }
 </style>

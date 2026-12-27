@@ -11,6 +11,11 @@ export class ApiError extends Error {
   }
 }
 
+// Two texts of a 409 from .../stop (internal/daemon/daemon.go: ErrDraft and
+// ErrNotRunning). Only the first may offer to stop anyway.
+export const DRAFT_ERROR = 'agent has an unsent draft; clear it or use force'
+export const NOT_RUNNING_ERROR = 'agent is not running'
+
 let token: string | null = null
 
 export function setToken(t: string | null): void {

@@ -5,11 +5,6 @@
 // this, so xterm draws the same grid the PTY has.
 export const MIN_COLS = 60
 export const MIN_ROWS = 10
-
-// The text of daemon.ErrDraft (internal/daemon/daemon.go): the 409 that
-// POST .../stop answers when the input box holds an unsent draft. Other 409s
-// (for example "not running") must not offer Stop anyway.
-export const DRAFT_ERROR = 'agent has an unsent draft; clear it or use force'
 </script>
 
 <script setup lang="ts">
@@ -26,7 +21,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { api, ApiError, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
+import { api, ApiError, DRAFT_ERROR, FILE_TOO_LARGE, MAX_ATTACH_BYTES, openSocket, uploadAttachment } from '../api'
 import { store } from '../stores/state'
 import { acquireMessages } from '../stores/messages'
 import Icon from './Icon.vue'

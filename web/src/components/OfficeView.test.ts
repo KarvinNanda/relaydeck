@@ -351,6 +351,70 @@ describe('chat', () => {
   })
 })
 
+describe('stop agents', () => {
+  const button = (ws: string) => w!.find(`.stopb[aria-label="Stop agents in ${ws}"]`)
+  const list = () => w!.findComponent({ name: 'StopAgents' })
+  const notice = () => document.querySelector('.notice')!.textContent
+
+  it('the button on a room opens the list of that room, a second click closes it', async () => {
+    await open(TWO())
+    await button('one').trigger('click')
+    expect(list().props('ws')).toBe('one')
+    expect(button('one').attributes('aria-expanded')).toBe('true')
+    await button('one').trigger('click')
+    expect(list().exists()).toBe(false)
+  })
+
+  it('does nothing in a room where everybody is stopped', async () => {
+    await open(TWO())
+    expect(button('one').attributes('aria-disabled')).toBeUndefined()
+    expect(button('two').attributes('aria-disabled')).toBe('true')
+    await button('two').trigger('click')
+    expect(list().exists()).toBe(false)
+  })
+
+  it('says how many were stopped, and the keyboard stays on the button even when nobody is left', async () => {
+    await open(TWO())
+    expect(notice()).toBe('')
+    await button('one').trigger('click')
+    list().vm.$emit('stopped', 2)
+    list().vm.$emit('close')
+    for (const f of store.state.data!.workspaces[0].folders) f.status = 'stopped'
+    await flushPromises()
+    expect(list().exists()).toBe(false)
+    expect(notice()).toBe('Stopped 2 agents in one.')
+    expect(document.activeElement).toBe(button('one').element)
+    expect((button('one').element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('the text goes away again', async () => {
+    vi.useFakeTimers()
+    await open(TWO())
+    await button('one').trigger('click')
+    list().vm.$emit('stopped', 1)
+    await nextTick()
+    expect(notice()).toBe('Stopped 1 agent in one.')
+    vi.advanceTimersByTime(4100)
+    await nextTick()
+    expect(notice()).toBe('')
+  })
+
+  it('a workspace removed in another tab takes its list with it', async () => {
+    await open(TWO())
+    await button('one').trigger('click')
+    store.state.data = office(['two', [folder('api', 'idle')]])
+    await flushPromises()
+    expect(list().exists()).toBe(false)
+  })
+
+  it('a phone shows the list at the bottom', async () => {
+    size = { w: 375, h: 700 }
+    await open(TWO())
+    await button('one').trigger('click')
+    expect(list().props('at')).toBeNull()
+  })
+})
+
 describe('messages', () => {
   const message = (id: string, state: Message['state']): DaemonEvent => ({
     type: 'message', ws: 'one', folder: 'web',

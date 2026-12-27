@@ -202,6 +202,7 @@ The **A−** and **A+** buttons in the top bar make the terminal text smaller or
 - **done** (a check mark) means the agent finished and you have not seen its terminal since. It goes away when you open the terminal, and also when you reload the page. If the terminal is on screen when the agent finishes, there is no **done**.
 - Click a person to open the terminal. **Popup**, **Side** and **Full** set its size, and the browser remembers it. With **Side**, click another person to switch.
 - Esc goes to the agent, because Esc interrupts Claude Code. Close the chat with the x button or, with Popup, with a click next to it. Only the chat of a stopped agent closes with Esc.
+- **Stop agents** next to the name of a room lists the agents that run there. Pick some, or **Select all**, and stop them together. A working agent loses its current turn. An agent with text you have not sent is kept, and you are asked before that text is thrown away.
 - An amber badge on a room counts messages that wait for your approval. Click it to open the Messages drawer.
 - Add a folder with the button on the room, and a workspace with the button in the top bar. To remove one, use **Panels**.
 - If all people do not fit on a small screen, the Office says so and offers **Panels**.
