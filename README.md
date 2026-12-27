@@ -30,7 +30,13 @@ The buttons in the top bar switch between two views of the same agents. The brow
 | Sleeps | is stopped |
 | A light travels between two people | one agent sent the other a message, also from room to room |
 
-Click a person to open the real terminal of that agent, as a popup, at the side or full size. A stopped agent offers Resume or New session. You can add workspaces and folders there too.
+Every workspace has a colour and a shape. People wear the colour, and in the lounge the shape stands next to them. The colours are chosen to stay apart with the common kinds of colour blindness, and the shape says the same without colour.
+
+Click a person to open the real terminal of that agent, as a popup, at the side or full size. At the side, up to four fit next to the office on a wide window. A stopped agent offers Resume or New session.
+
+![Three terminals open next to the office](.github/images/office-chats.webp)
+
+**Stop agents** on a room lists the agents that run there, so you can stop some or all of them at once. An agent with text you have not sent is kept until you confirm. You can add workspaces and folders in the Office too.
 
 The Office is drawn in 2D on a canvas, with no extra library. It is downloaded only when you open it, and it stops drawing when you cannot see it.
 
