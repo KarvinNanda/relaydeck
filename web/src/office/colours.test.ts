@@ -57,6 +57,10 @@ describe('the measure', () => {
 })
 
 describe('shapes', () => {
+  it('none is a sign that already means something: needs you, stopped, stop', () => {
+    const taken: string[] = ['triangle', 'circle', 'square']
+    expect(THEMES.filter((t) => taken.includes(t.shape))).toEqual([])
+  })
   it('every workspace colour has its own shape', () => {
     expect(new Set(THEMES.map((t) => t.shape)).size).toBe(THEMES.length)
   })
