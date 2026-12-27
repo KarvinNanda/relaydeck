@@ -35,12 +35,16 @@ const sent = () => apiMock.mock.calls.map(([method, path]) => `${method} ${path}
 async function pick(...list: string[]): Promise<void> {
   for (const n of list) await boxes()[names().indexOf(n)].setValue(true)
 }
+// Somebody who reads the question first. now is the clock of the page.
+let now = 0
 async function stop(): Promise<void> {
+  now += 1000
   await go().trigger('click')
   await flushPromises()
 }
 
 beforeEach(() => {
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
   apiMock.mockReset()
   apiMock.mockResolvedValue(undefined)
   opener = document.createElement('button')
@@ -185,6 +189,26 @@ describe('an unsent draft', () => {
     expect(w.emitted('close')).toHaveLength(1)
   })
 
+  it('a double click does not answer a question nobody has read', async () => {
+    open()
+    await pick('web')
+    await stop()
+    expect(go().text()).toBe('Stop anyway')
+    now += 200
+    await go().trigger('click')
+    await flushPromises()
+    expect(sent()).toEqual(['POST /api/agents/one/web/stop'])
+    expect(go().text()).toBe('Stop anyway')
+  })
+
+  it('the keyboard is not on Stop anyway, so a held Enter does not press it', async () => {
+    open()
+    await pick('web')
+    go().element.focus()
+    await stop()
+    expect(document.activeElement).toBe(w.find('[role="dialog"]').element)
+  })
+
   it('names every agent that has one', async () => {
     drafts.add('docs')
     open()
@@ -254,9 +278,19 @@ describe('an unsent draft', () => {
   })
 })
 
+describe('the keyboard', () => {
+  it('stays in the list when the row it was on disappears', async () => {
+    open()
+    boxes()[1].element.focus()
+    folderNamed('web').status = 'stopped'
+    await flushPromises()
+    expect(document.activeElement).toBe(w.find('[role="dialog"]').element)
+  })
+})
+
 describe('leaving', () => {
   it.each([
-    ['Esc', () => w.trigger('keydown', { key: 'Escape' })],
+    ['Esc', () => w.find('[role="dialog"]').trigger('keydown', { key: 'Escape' })],
     ['Cancel', () => w.find('.cancel').trigger('click')],
     ['a click outside', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
   ])('%s closes and stops nobody', async (_name, leave) => {
@@ -269,7 +303,7 @@ describe('leaving', () => {
 
   it('a click inside or on its own button does not count as outside', () => {
     open()
-    w.element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    w.find('[role="dialog"]').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     opener.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(w.emitted('close')).toBeUndefined()
   })

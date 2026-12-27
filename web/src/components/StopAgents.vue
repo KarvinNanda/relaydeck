@@ -75,7 +75,13 @@ const question = computed(() => {
     : `${names} have unsent drafts. Stop anyway discards them.`
 })
 
+// The question takes the place of the button that was just clicked. The second
+// half of a double click is not an answer to it.
+const READ_MS = 500
+let askedAt = 0
+
 async function run(): Promise<void> {
+  if (asks.size > 0 && performance.now() - askedAt < READ_MS) return
   const list = [...picked].map((name) => ({ name, force: asks.has(name) }))
   sending.value = true
   asks.clear()
@@ -98,6 +104,7 @@ async function run(): Promise<void> {
     }),
   )
   sending.value = false
+  askedAt = performance.now()
   if (count > 0) emit('stopped', count)
   if (picked.size === 0) emit('close')
 }
@@ -118,59 +125,57 @@ onMounted(() => {
 })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 // The controls are disabled while the requests run, so the focus waits on the
-// dialog and then goes to the next answer.
+// dialog. It stays there when a question comes: a held Enter must not answer it.
 watch(sending, async (on) => {
   if (on) return box.value?.focus()
   await nextTick()
-  box.value?.querySelector<HTMLElement>('.go:enabled')?.focus()
+  if (asks.size === 0) box.value?.querySelector<HTMLElement>('.go:enabled')?.focus()
 })
+// The row with the focus can go away, and Esc only works inside the dialog.
+watch(live, () => {
+  if (document.activeElement === document.body) box.value?.focus()
+}, { flush: 'post' })
 
-// Under the sign, or higher when the list would not fit below it.
-const place = computed(() => {
-  if (!props.at) return {}
-  const height = 140 + 34 * live.value.length
-  return { left: `min(${props.at.x}px, 100% - 348px)`, top: `max(8px, min(${props.at.y}px, 100% - ${height + 8}px))` }
-})
+// The Office keeps the list open while requests run.
+defineExpose({ sending })
 </script>
 
 <template>
-  <div
-    ref="box"
-    class="stop-agents"
-    :class="{ sheet: !at }"
-    :style="place"
-    role="dialog"
-    aria-labelledby="stop-agents-title"
-    tabindex="-1"
-    @keydown.esc="leave"
-  >
-    <h3 id="stop-agents-title">Stop agents in <WorkspaceShape :theme="theme" /><b>{{ ws }}</b></h3>
-    <label class="row all">
-      <input ref="first" type="checkbox" :checked="every" :indeterminate="picked.size > 0 && !every" :disabled="sending || live.length === 0" @change="pickAll">
-      <span class="nm">Select all</span>
-      <span class="n">{{ picked.size }} of {{ live.length }}</span>
-    </label>
-    <div class="rows">
-      <label v-for="f in live" :key="f.name" class="row">
-        <input type="checkbox" :checked="picked.has(f.name)" :disabled="sending" @change="pick(f.name)">
-        <span class="nm">{{ f.name }}</span>
-        <span class="st" :class="statusInfo(shownStatus(f)).cls"><Icon :name="statusInfo(shownStatus(f)).icon" />{{ words[shownStatus(f)] }}</span>
-        <span v-if="errors.has(f.name)" class="why bad" role="alert">{{ errors.get(f.name) }}</span>
-        <span v-else-if="f.status === 'busy' && picked.has(f.name)" class="why">Its current turn will be cut off.</span>
+  <div class="place" :class="{ sheet: !at }" :style="at ? { left: `min(${at.x}px, 100% - 348px)` } : undefined">
+    <div v-if="at" class="above" :style="{ flexBasis: `${at.y - 8}px` }"></div>
+    <div ref="box" class="stop-agents" role="dialog" aria-labelledby="stop-agents-title" tabindex="-1" @keydown.esc="leave">
+      <h3 id="stop-agents-title">Stop agents in <WorkspaceShape :theme="theme" /><b>{{ ws }}</b></h3>
+      <label class="row all">
+        <input ref="first" type="checkbox" :checked="every" :indeterminate="picked.size > 0 && !every" :disabled="sending || live.length === 0" @change="pickAll">
+        <span class="nm">Select all</span>
+        <span class="n">{{ picked.size }} of {{ live.length }}</span>
       </label>
-    </div>
-    <p v-if="folders.length > live.length" class="off">{{ folders.length - live.length }} already stopped</p>
-    <p v-if="asks.size > 0" class="ask" role="alert">{{ question }}</p>
-    <div class="acts">
-      <button class="btn cancel" type="button" :disabled="sending" @click="leave">Cancel</button>
-      <button class="btn go" type="button" :disabled="sending || picked.size === 0" @click="run">{{ label }}</button>
+      <div class="rows">
+        <label v-for="f in live" :key="f.name" class="row">
+          <input type="checkbox" :checked="picked.has(f.name)" :disabled="sending" @change="pick(f.name)">
+          <span class="nm">{{ f.name }}</span>
+          <span class="st" :class="statusInfo(shownStatus(f)).cls"><Icon :name="statusInfo(shownStatus(f)).icon" />{{ words[shownStatus(f)] }}</span>
+          <span v-if="errors.has(f.name)" class="why bad" role="alert">{{ errors.get(f.name) }}</span>
+          <span v-else-if="f.status === 'busy' && picked.has(f.name)" class="why">Its current turn will be cut off.</span>
+        </label>
+      </div>
+      <p v-if="folders.length > live.length" class="off">{{ folders.length - live.length }} already stopped</p>
+      <p v-if="asks.size > 0" class="ask" role="alert">{{ question }}</p>
+      <div class="acts">
+        <button class="btn cancel" type="button" :disabled="sending" @click="leave">Cancel</button>
+        <button class="btn go" type="button" :disabled="sending || picked.size === 0" @click="run">{{ label }}</button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* Under the sign. When the list needs more room, first the space above it
+   shrinks, so it moves up, and then its rows scroll. */
+.place { position: absolute; inset: 8px auto 8px 0; z-index: 4; display: flex; flex-direction: column; width: 340px; pointer-events: none; }
+.above { flex: 0 1000000 auto; min-height: 0; }
 .stop-agents {
-  position: absolute; z-index: 4; display: flex; flex-direction: column; width: 340px; max-height: calc(100% - 16px);
+  display: flex; flex-direction: column; min-height: 0; pointer-events: auto;
   border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); box-shadow: 0 14px 40px rgba(0, 0, 0, .6);
 }
 .stop-agents:focus { outline: none; }
@@ -198,7 +203,8 @@ h3 b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: now
 .btn:disabled { opacity: .5; cursor: default; }
 .go:enabled { background: var(--red); border-color: var(--red); color: var(--on-accent); font-weight: 700; }
 
-.sheet { inset: auto 0 0; width: auto; border-width: 1px 0 0; border-radius: 10px 10px 0 0; }
+.sheet { inset: 16px 0 0; width: auto; justify-content: flex-end; }
+.sheet .stop-agents { border-width: 1px 0 0; border-radius: 10px 10px 0 0; }
 .sheet .row { grid-template-columns: 22px minmax(0, 1fr) auto; min-height: 48px; padding-inline: var(--gutter-mobile); }
 .sheet .row input { width: 20px; height: 20px; }
 .sheet h3, .sheet .off, .sheet .acts { padding-inline: var(--gutter-mobile); }

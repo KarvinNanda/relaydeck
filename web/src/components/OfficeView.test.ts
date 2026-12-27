@@ -369,6 +369,8 @@ describe('several chats', () => {
     expect(open_()).toEqual(['api', 'web'])
     expect(focused()).toEqual(['api'])
     expect(w!.findAll('.person.sel')).toHaveLength(2)
+    expect(person('api').attributes('aria-label')).toBe('api in one, working. Go to chat')
+    expect(person('docs').attributes('aria-label')).toBe('docs in one, working. Open chat')
     expect(panelStore.panels).toHaveLength(0)
   })
 
@@ -565,6 +567,36 @@ describe('stop agents', () => {
     store.state.data = office(['two', [folder('api', 'idle')]])
     await flushPromises()
     expect(list().exists()).toBe(false)
+  })
+
+  it('stays open while its requests run, whatever is clicked', async () => {
+    const answers: (() => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((ok) => answers.push(() => ok(new Response(null, { status: 204 }))))))
+    await open(office(['one', [folder('api', 'idle')]], ['two', [folder('api', 'idle')]]))
+    await button('one').trigger('click')
+    await list().find('.all input').setValue(true)
+    await list().find('.go').trigger('click')
+    await button('one').trigger('click')
+    await button('two').trigger('click')
+    expect(list().props('ws')).toBe('one')
+    answers.forEach((ok) => ok())
+    await flushPromises()
+    expect(list().exists()).toBe(false)
+    expect(notice()).toBe('Stopped 1 agent in one.')
+  })
+
+  it('an open chat whose agent stops does not take the keyboard from the list', async () => {
+    prefs.chatSize = 'side'
+    await open(TWO())
+    await person('api').trigger('click')
+    await flushPromises()
+    await button('one').trigger('click')
+    const box = list().findAll<HTMLInputElement>('.rows input')[1].element
+    box.focus()
+    store.state.data!.workspaces[0].folders[0].status = 'stopped'
+    await flushPromises()
+    expect(w!.find('.resume').exists()).toBe(true)
+    expect(document.activeElement).toBe(box)
   })
 
   it('a phone shows the list at the bottom', async () => {

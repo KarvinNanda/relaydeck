@@ -207,6 +207,7 @@ watch(areaW, (now, was) => {
 // ---- stop agents of one workspace ----
 
 const stopping = ref<string | null>(null) // the workspace whose list is open
+const stopList = ref<InstanceType<typeof StopAgents> | null>(null)
 const stopButtons = new Map<string, HTMLElement>()
 const stopRoom = computed(() => {
   const i = rooms.value.findIndex((r) => r.name === stopping.value)
@@ -220,6 +221,7 @@ watch(stopRoom, (r) => {
 
 const canStop = (r: { folders: FolderView[] }) => r.folders.some((f) => f.status !== 'stopped')
 function toggleStop(r: { name: string; folders: FolderView[] }): void {
+  if (stopList.value?.sending) return // its answers would be lost
   if (stopping.value === r.name) void closeStop()
   else if (canStop(r)) stopping.value = r.name
 }
@@ -508,7 +510,7 @@ onBeforeUnmount(() => {
             :class="[shown(f), { sel: chatKeys.includes(f.key) }]"
             type="button"
             :title="`${r.name} / ${f.name}: ${info(shown(f)).word}`"
-            :aria-label="`${f.name} in ${r.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. Open chat`"
+            :aria-label="`${f.name} in ${r.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. ${chatKeys.includes(f.key) ? 'Go to' : 'Open'} chat`"
             @click="openChat(r.name, f)"
           >
             <span class="mark" hidden><WorkspaceShape :theme="r.theme" /></span>
@@ -533,6 +535,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <StopAgents
+        ref="stopList"
         v-if="stopRoom"
         :key="stopRoom.name"
         :ws="stopRoom.name"
@@ -605,7 +608,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   border: 0; border-radius: var(--r); background: none; cursor: pointer;
 }
 .person:hover { background: rgba(255, 255, 255, .08); }
-.person.sel { background: rgba(96, 165, 250, .18); }
+/* its chat is open: a frame too, because the tint is lost on a blue wall */
+.person.sel { background: rgba(96, 165, 250, .18); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .6); }
 .person:focus-visible { outline-offset: -2px; }
 /* in the lounge: the shape of the own workspace, above the label */
 .mark {

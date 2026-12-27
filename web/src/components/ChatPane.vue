@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One chat of the Office: the real terminal of an agent, with the name of its
 // workspace, and the rules for the keyboard.
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { RoomTheme } from '../office/draw/furniture'
 import { store } from '../stores/state'
 import TerminalPanel from './TerminalPanel.vue'
@@ -35,8 +35,13 @@ async function focusChoice(): Promise<void> {
   const choice = box.value?.querySelector<HTMLElement>('.stopped .btn-primary:enabled')
   ;(choice ?? box.value)?.focus()
 }
-onMounted(focusChoice)
-watch([stopped, () => props.focused], focusChoice, { flush: 'post' })
+// The agent can stop at any moment, also while the user is in the stop list or
+// in the Messages drawer. Then the keyboard stays there. Only a focus that got
+// lost with the terminal is moved. Opening a chat calls focus() below.
+watch([stopped, () => props.focused], () => {
+  const a = document.activeElement
+  if (!a || a === document.body || a.matches(':disabled') || box.value?.contains(a)) void focusChoice()
+}, { flush: 'post' })
 
 // Esc interrupts a live agent, so it closes only the chat of a stopped one,
 // and not while Esc still has something smaller to close.
