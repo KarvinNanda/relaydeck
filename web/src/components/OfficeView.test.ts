@@ -18,14 +18,16 @@ const acting = ref(false)
 // The real terminal needs a socket. The stub keeps what the chat looks for.
 const TerminalStub = defineComponent({
   name: 'TerminalPanel',
-  props: ['ws', 'folder', 'showMaximize'],
-  emits: ['close'],
-  setup(props, { emit }) {
+  props: ['ws', 'folder', 'showMaximize', 'focused'],
+  emits: ['close', 'focus'],
+  setup(props, { emit, slots, expose }) {
+    expose({ focus: () => emit('focus') })
     const stopped = () =>
       store.state.data?.workspaces.find((w) => w.name === props.ws)?.folders.find((f) => f.name === props.folder)
         ?.status === 'stopped'
     return () =>
-      h('div', { class: 'pane' }, [
+      h('div', { class: 'pane', onPointerdown: () => emit('focus') }, [
+        slots.where?.(),
         h('button', { class: 'stop', disabled: stopped() }),
         h('button', { class: 'x', onClick: () => emit('close') }),
         stopped()
@@ -76,11 +78,11 @@ beforeEach(() => {
   frames = []
   clock = 0
   localStorage.clear()
-  Object.assign(prefs, { view: 'office', chatSize: 'popup' })
+  Object.assign(prefs, { view: 'office', chatSize: 'popup', termFont: 12 })
   document.body.innerHTML = '<div id="layout-slot"></div>'
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
     // the stage next to a Side chat is smaller
-    return this.classList.contains('beside') ? size.w - Math.max(size.w * 0.44, 480) : size.w
+    return size.w - (parseFloat(this.style.right) || 0)
   })
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => size.h)
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => strictContext()) as never)
@@ -260,9 +262,9 @@ describe('chat', () => {
     acting.value = true
     store.state.data!.workspaces[0].folders[0].status = 'stopped'
     await flushPromises()
-    expect(document.activeElement).toBe(chat().element)
+    expect(document.activeElement).toBe(w!.find('.one').element)
     acting.value = false
-    await chat().trigger('keydown', { key: 'Escape' })
+    await w!.find('.one').trigger('keydown', { key: 'Escape' })
     expect(chat().exists()).toBe(false)
   })
 
@@ -281,7 +283,7 @@ describe('chat', () => {
     await w!.findAll('.person')[2].trigger('click')
     const pop = document.createElement('div')
     pop.className = 'pop-wrap'
-    chat().element.append(pop)
+    w!.find('.one').element.append(pop)
     await w!.find('.resume').trigger('keydown', { key: 'Escape' })
     expect(chat().exists()).toBe(true)
   })
@@ -293,15 +295,6 @@ describe('chat', () => {
     await w!.find('.scrim').trigger('click')
     expect(chat().exists()).toBe(false)
     expect(w!.find('.over').attributes('inert')).toBeUndefined()
-  })
-
-  it('Side: a click on another person switches the chat', async () => {
-    prefs.chatSize = 'side'
-    await open(TWO())
-    await person('api').trigger('click')
-    expect(w!.find('.over').attributes('inert')).toBeUndefined()
-    await person('web').trigger('click')
-    expect(w!.findComponent({ name: 'TerminalPanel' }).props('folder')).toBe('web')
   })
 
   it.each([
@@ -348,6 +341,173 @@ describe('chat', () => {
     store.state.data = office(['one', [folder('web', 'busy')]])
     await flushPromises()
     expect(chat().exists()).toBe(false)
+  })
+})
+
+describe('several chats', () => {
+  const MANY = () => office(['one', ['api', 'web', 'docs', 'search', 'mobile'].map((n) => folder(n, 'busy'))], ['two', [folder('lobby', 'stopped')]])
+  const terminals = () => w!.findAllComponents({ name: 'TerminalPanel' })
+  const open_ = () => terminals().map((t) => t.props('folder'))
+  const focused = () => terminals().filter((t) => t.props('focused')).map((t) => t.props('folder'))
+  const notice = () => document.querySelector('.notice')!.textContent
+  async function click(...names: string[]): Promise<void> {
+    for (const n of names) await person(n).trigger('click')
+    await flushPromises()
+  }
+  beforeEach(() => {
+    size = { w: 1440, h: 800 }
+    prefs.chatSize = 'side'
+  })
+
+  it('a click on another person adds a chat, a click on an open one only goes back to it', async () => {
+    await open(MANY())
+    await click('api', 'web')
+    expect(w!.find('.over').attributes('inert')).toBeUndefined()
+    expect(open_()).toEqual(['api', 'web'])
+    expect(focused()).toEqual(['web'])
+    await click('api')
+    expect(open_()).toEqual(['api', 'web'])
+    expect(focused()).toEqual(['api'])
+    expect(w!.findAll('.person.sel')).toHaveLength(2)
+    expect(panelStore.panels).toHaveLength(0)
+  })
+
+  it('every chat says whose agent it is', async () => {
+    await open(MANY())
+    await click('api', 'lobby')
+    expect(w!.findAll('.whose').map((x) => x.text())).toEqual(['one', 'two'])
+    expect(w!.findAll('.whose .shape')).toHaveLength(2)
+    expect(w!.findAll('.one').map((x) => x.attributes('aria-label'))).toEqual(['Chat with api in one', 'Chat with lobby in two'])
+  })
+
+  it('the fifth does not fit: nothing changes and a note says why', async () => {
+    await open(MANY())
+    await click('api', 'web', 'docs', 'search')
+    store.ui.workspace = 'one'
+    await click('lobby')
+    expect(open_()).toEqual(['api', 'web', 'docs', 'search'])
+    expect(focused()).toEqual(['search'])
+    expect(store.ui.workspace).toBe('one')
+    expect(notice()).toBe('At most 4 chats fit on this screen. Close one first.')
+  })
+
+  it('a click on a person changes the workspace of the drawer, going from chat to chat does not', async () => {
+    await open(MANY())
+    await click('api', 'lobby')
+    expect(store.ui.workspace).toBe('two')
+    await w!.findAll('.pane')[0].trigger('pointerdown')
+    expect(focused()).toEqual(['api'])
+    expect(store.ui.workspace).toBe('two')
+  })
+
+  it('closing goes to the chat opened last, and from the last one to its person', async () => {
+    await open(MANY())
+    await click('api', 'web', 'docs')
+    await w!.findAll('.x')[2].trigger('click')
+    await flushPromises()
+    expect(open_()).toEqual(['api', 'web'])
+    expect(focused()).toEqual(['web'])
+    await w!.findAll('.x')[1].trigger('click')
+    await w!.find('.x').trigger('click')
+    await flushPromises()
+    expect(chat().exists()).toBe(false)
+    expect(document.activeElement).toBe(person('api').element)
+  })
+
+  it('Esc closes only the stopped agent it was pressed in', async () => {
+    await open(MANY())
+    await click('api', 'lobby')
+    await w!.findAll('.one')[0].trigger('keydown', { key: 'Escape' })
+    expect(open_()).toEqual(['api', 'lobby'])
+    await w!.findAll('.one')[1].trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(open_()).toEqual(['api'])
+  })
+
+  it('an agent that stops elsewhere does not take the keyboard from the chat in use', async () => {
+    await open(MANY())
+    await click('api', 'web')
+    const typing = w!.findAll('.term')[1].element as HTMLElement
+    typing.focus()
+    store.state.data!.workspaces[0].folders[0].status = 'stopped'
+    await flushPromises()
+    expect(document.activeElement).toBe(typing)
+  })
+
+  it('Popup is a look at one agent, so it is off while more are open', async () => {
+    await open(MANY())
+    const popup = () => w!.findAll<HTMLButtonElement>('.seg button')[0].element
+    await click('api')
+    expect(popup().disabled).toBe(false)
+    await click('web')
+    expect(popup().disabled).toBe(true)
+    await w!.findAll('.seg button')[2].trigger('click')
+    expect(chat().classes()).toEqual(expect.arrayContaining(['full', 'n2']))
+    expect(open_()).toEqual(['api', 'web'])
+  })
+
+  it('all of them count as seen for the done rule', async () => {
+    const show = vi.spyOn(doneStore, 'show')
+    await open(MANY())
+    await click('api', 'web')
+    expect(show).toHaveBeenLastCalledWith('office', [folderKey('one', 'api'), folderKey('one', 'web')])
+  })
+
+  it('a folder removed in another tab closes only its own chat', async () => {
+    await open(MANY())
+    await click('api', 'web')
+    store.state.data = office(['one', [folder('api', 'busy'), folder('docs', 'busy')]])
+    await flushPromises()
+    expect(open_()).toEqual(['api'])
+    expect(focused()).toEqual(['api'])
+  })
+
+  it('a narrower window closes the oldest, but keeps the one in use', async () => {
+    await open(MANY())
+    await click('api', 'web', 'docs')
+    await click('api')
+    size = { w: 1200, h: 800 }
+    resize()
+    await flushPromises()
+    expect(open_()).toEqual(['api', 'docs'])
+    size = { w: 800, h: 800 }
+    resize()
+    await flushPromises()
+    expect(open_()).toEqual(['api'])
+    expect(chat().classes()).toContain('popup')
+  })
+
+  it('the note about the limit goes away when the limit changes', async () => {
+    await open(MANY())
+    await click('api', 'web', 'docs', 'search', 'mobile')
+    expect(notice()).toBe('At most 4 chats fit on this screen. Close one first.')
+    size = { w: 1200, h: 800 }
+    resize()
+    await flushPromises()
+    expect(notice()).toBe('')
+  })
+
+  it('a larger font closes nothing, it only leaves no room for more', async () => {
+    await open(MANY())
+    await click('api', 'web', 'docs')
+    prefs.termFont = 16
+    await flushPromises()
+    resize()
+    await flushPromises()
+    expect(open_()).toEqual(['api', 'web', 'docs'])
+    await click('search')
+    expect(open_()).toEqual(['api', 'web', 'docs'])
+    expect(notice()).toBe('At most 2 chats fit on this screen. Close one first.')
+  })
+
+  it('three or four take more of the screen than two', async () => {
+    await open(MANY())
+    const right = () => parseFloat((w!.find('.stage').element as HTMLElement).style.right)
+    await click('api', 'web')
+    expect(right()).toBeCloseTo(633.6)
+    await click('docs')
+    expect(right()).toBe(944)
+    expect((chat().element as HTMLElement).style.width).toBe('944px')
   })
 })
 
