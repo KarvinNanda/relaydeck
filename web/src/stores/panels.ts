@@ -16,7 +16,8 @@ export type OpenResult = { ok: true } | { ok: false; reason: string }
 export const MAX_PANELS = 4
 export const tooManyPanels = `At most ${MAX_PANELS} panels can be open. Close one first.`
 
-export function createPanels() {
+// max and full are only different for the chats of the Office (chats.ts).
+export function createPanels(max: () => number = () => MAX_PANELS, full: (max: number) => string = () => tooManyPanels) {
   const list = reactive<PanelKey[]>([])
   const state = reactive<{ focused: PanelKey | null }>({ focused: null })
 
@@ -30,7 +31,7 @@ export function createPanels() {
       state.focused = list[i]
       return { ok: true }
     }
-    if (list.length >= MAX_PANELS) return { ok: false, reason: tooManyPanels }
+    if (list.length >= max()) return { ok: false, reason: full(max()) }
     list.push({ ws, folder })
     state.focused = list[list.length - 1]
     return { ok: true }

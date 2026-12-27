@@ -200,8 +200,8 @@ The **A−** and **A+** buttons in the top bar make the terminal text smaller or
 - Every workspace has a colour and a shape, for example a blue diamond. People wear the colour of their workspace, and in the lounge the shape stands next to them. The colours are chosen to stay apart with the common kinds of colour blindness, and the shape says the same without colour.
 - A person works at a desk while the agent works, waves when it needs you, and goes to the lounge when it is idle. A stopped agent sleeps. When the lounge is full, the others rest at their own desk.
 - **done** (a check mark) means the agent finished and you have not seen its terminal since. It goes away when you open the terminal, and also when you reload the page. If the terminal is on screen when the agent finishes, there is no **done**.
-- Click a person to open the terminal. **Popup**, **Side** and **Full** set its size, and the browser remembers it. With **Side**, click another person to switch.
-- Esc goes to the agent, because Esc interrupts Claude Code. Close the chat with the x button or, with Popup, with a click next to it. Only the chat of a stopped agent closes with Esc.
+- Click a person to open the terminal. **Popup**, **Side** and **Full** set its size, and the browser remembers it. With **Side**, click another person to open one more chat next to it: up to 4 on a wide window (about 1424 px, more with a larger font), 2 from 960 px. A person whose chat is open is highlighted, and a click goes back to that chat. If the window gets narrower, the oldest chats close. The agents keep running.
+- Esc goes to the agent, because Esc interrupts Claude Code. Close a chat with the x button or, with Popup, with a click next to it. Only the chat of a stopped agent closes with Esc.
 - **Stop agents** next to the name of a room lists the agents that run there. Pick some, or **Select all**, and stop them together. A working agent loses its current turn. An agent with text you have not sent is kept, and you are asked before that text is thrown away.
 - An amber badge on a room counts messages that wait for your approval. Click it to open the Messages drawer.
 - Add a folder with the button on the room, and a workspace with the button in the top bar. To remove one, use **Panels**.
@@ -344,7 +344,7 @@ Shift+Enter or Ctrl+Enter starts a new line in the input box instead of sending 
 - The message queue is lost on a daemon restart. Persisting it is planned.
 - No rename for workspaces and folders. Remove the folder and add it again under the new name, or edit `config.yaml` by hand and restart.
 - Automatic delivery reads the terminal screen. It is validated on Claude Code 2.1.326 and 2.1.327. A new Claude Code layout makes delivery wait, not misfire. **Deliver now** is the way out.
-- The 4 panel limit is enforced in the browser only. A chat in the Office view does not count.
+- The 4 panel limit is enforced in the browser only. Chats in the Office view do not count.
 - A multi-agent chain needs an instruction from you in each agent.
 - A relaydeck build from before workspace links does not start with a `config.yaml` that has `links`. Remove that block first.
 - The daemon keeps the newest 500 finished messages per workspace.

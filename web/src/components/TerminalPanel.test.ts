@@ -215,9 +215,10 @@ function heldDraft(id: string): Message {
   return { id, workspace: 'game-lounge', from_workspace: 'game-lounge', from: 'be', to: 'fe-admin', body: 'API is up', hop: 1, created: '2026-11-18T10:42:05Z', state: 'held_draft' }
 }
 
-async function mountPanel(props: Partial<{ focused: boolean; maximized: boolean; canMaximize: boolean }> = {}) {
+async function mountPanel(props: Partial<{ focused: boolean; maximized: boolean; canMaximize: boolean }> = {}, slots: { where?: () => string } = {}) {
   w = mount(TerminalPanel, {
     props: { ws: 'game-lounge', folder: 'fe-admin', focused: false, maximized: false, canMaximize: true, ...props },
+    slots,
     attachTo: document.body,
   })
   await flushPromises()
@@ -917,6 +918,16 @@ describe('TerminalPanel header layout', () => {
     await mountPanel()
     expect(w!.find('.ph-meta .acct').exists()).toBe(false)
     expect(w!.find('.ph-meta .warn-inline').exists()).toBe(true)
+  })
+
+  it('drops the account earlier when the header also names the workspace', async () => {
+    paneWidth(500)
+    await mountPanel()
+    expect(w!.find('.ph-meta .acct').exists()).toBe(true)
+    w!.unmount()
+    await mountPanel({}, { where: () => 'shop' })
+    expect(w!.find('.ph-meta .acct').exists()).toBe(false)
+    expect(w!.find('.pane').classes()).not.toContain('tight')
   })
 
   it('Deliver now uses the same button as the Messages drawer, with its icon', async () => {

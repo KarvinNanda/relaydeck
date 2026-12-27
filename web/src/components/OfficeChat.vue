@@ -1,101 +1,90 @@
 <script setup lang="ts">
-// The chat window of the Office: the real terminal of one agent, in one of
-// three sizes. It never touches the panels of the Panels view.
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { store } from '../stores/state'
-import { prefs, type ChatSize } from '../stores/prefs'
+// The chats of the Office: one to four real terminals in one of three sizes.
+// They never touch the panels of the Panels view.
+import { computed, ref } from 'vue'
 import type { RoomTheme } from '../office/draw/furniture'
-import TerminalPanel from './TerminalPanel.vue'
-import WorkspaceShape from './WorkspaceShape.vue'
+import { folderKey } from '../stores/keys'
+import type { PanelKey } from '../stores/panels'
+import { prefs, type ChatSize } from '../stores/prefs'
+import ChatPane from './ChatPane.vue'
 
 const props = defineProps<{
-  ws: string
-  folder: string
-  theme: RoomTheme // of the workspace
+  chats: (PanelKey & { theme: RoomTheme })[]
+  focused: PanelKey | null
   size: ChatSize // the size it really has (see OfficeView)
   phone: boolean // always full, so there is nothing to choose
   sideFits: boolean
+  width: number // of Side, in px
+  max: number // how many fit now
   from: { x: number; y: number } // the person, seen from the middle of the office: the popup grows from there
 }>()
-const emit = defineEmits<{ close: [] }>()
-
-const box = ref<HTMLElement | null>(null)
-
-const stopped = computed(() => {
-  const f = store.state.data?.workspaces.find((w) => w.name === props.ws)?.folders.find((x) => x.name === props.folder)
-  return !f || f.status === 'stopped'
-})
+const emit = defineEmits<{ close: [chat: PanelKey]; focus: [chat: PanelKey] }>()
 
 const sizes: { id: ChatSize; label: string }[] = [
   { id: 'popup', label: 'Popup' },
   { id: 'side', label: 'Side' },
   { id: 'full', label: 'Full' },
 ]
-
-// A stopped agent has no terminal to type in, so the keyboard goes to the
-// first choice (Resume session or New session). A running terminal takes the
-// focus by itself (TerminalPanel).
-async function focusChoice(): Promise<void> {
-  await nextTick()
-  const a = document.activeElement
-  // The Stop button that was just clicked is disabled now, and the browser
-  // takes the focus away from it a moment later.
-  const alive = a && a !== document.body && !a.matches(':disabled') && box.value?.contains(a)
-  if (!stopped.value || alive) return
-  // The choices are disabled until the stop request is answered. Until then the
-  // window itself keeps the keyboard, so Esc and Tab work.
-  const choice = box.value?.querySelector<HTMLElement>('.stopped .btn-primary:enabled')
-  ;(choice ?? box.value)?.focus()
+// why says why a size cannot be chosen now.
+function why(id: ChatSize): string | undefined {
+  if (id === 'side' && !props.sideFits) return 'The window is too narrow for Side'
+  if (id === 'popup' && props.chats.length > 1) return 'Popup shows one chat. Close the others first.'
+  return undefined
 }
-onMounted(focusChoice)
-watch(stopped, focusChoice, { flush: 'post' })
 
-// Esc interrupts a live agent, so it closes only the chat of a stopped one,
-// and not while Esc still has something smaller to close.
-function onEsc(): void {
-  if (!stopped.value || box.value?.querySelector('.pop-wrap, .link-ask')) return
-  emit('close')
-}
+const hint = computed(() => {
+  const n = props.chats.length
+  const text = `${n} ${n === 1 ? 'chat' : 'chats'}`
+  if (props.size !== 'side') return text
+  return n < props.max ? `${text}. Click a person to add one.` : `${text}, no room for more`
+})
+
+const isFocused = (c: PanelKey) => c.ws === props.focused?.ws && c.folder === props.focused.folder
+const panes = ref<InstanceType<typeof ChatPane>[]>([])
+defineExpose({
+  // focus brings the keyboard to the chat in use.
+  focus: () => panes.value.find((p) => p.$props.focused)?.focus(),
+})
 </script>
 
 <template>
-  <div v-if="size === 'popup'" class="scrim" aria-hidden="true" @click="emit('close')"></div>
+  <div v-if="size === 'popup'" class="scrim" aria-hidden="true" @click="emit('close', chats[0])"></div>
   <section
-    ref="box"
     class="chat"
-    :class="size"
+    :class="[size, `n${chats.length}`]"
     role="dialog"
-    tabindex="-1"
-    :aria-label="`Chat with ${folder} in ${ws}`"
-    :style="{ '--dx': `${from.x}px`, '--dy': `${from.y}px` }"
-    @keydown.esc="onEsc"
+    aria-label="Chats"
+    :style="{ '--dx': `${from.x}px`, '--dy': `${from.y}px`, width: size === 'side' ? `${width}px` : undefined }"
   >
     <div v-if="!phone" class="bar">
-      <WorkspaceShape :theme="theme" />
-      <span class="where">{{ ws }} / {{ folder }}</span>
+      <span class="hint">{{ hint }}</span>
       <div class="seg" role="group" aria-label="Chat size">
         <button
           v-for="s in sizes"
           :key="s.id"
           type="button"
           :aria-pressed="s.id === size"
-          :disabled="s.id === 'side' && !sideFits"
-          :title="s.id === 'side' && !sideFits ? 'The window is too narrow for Side' : undefined"
+          :disabled="why(s.id) !== undefined"
+          :title="why(s.id)"
           @click="prefs.chatSize = s.id"
         >
           {{ s.label }}
         </button>
       </div>
     </div>
-    <TerminalPanel
-      :ws="ws"
-      :folder="folder"
-      focused
-      :maximized="false"
-      :can-maximize="false"
-      :show-maximize="false"
-      @close="emit('close')"
-    />
+    <div class="grid">
+      <ChatPane
+        v-for="c in chats"
+        :key="folderKey(c.ws, c.folder)"
+        ref="panes"
+        :ws="c.ws"
+        :folder="c.folder"
+        :theme="c.theme"
+        :focused="isFocused(c)"
+        @close="emit('close', c)"
+        @focus="emit('focus', c)"
+      />
+    </div>
   </section>
 </template>
 
@@ -105,8 +94,6 @@ function onEsc(): void {
   position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--surface); border: 1px solid var(--border-strong); overflow: hidden;
 }
-.chat:focus { outline: none; }
-.chat > .pane { border: 0; border-radius: 0; }
 .popup {
   left: 50%; top: 50%; width: min(860px, 86%); height: min(560px, 76%); transform: translate(-50%, -50%);
   border-radius: 8px; box-shadow: 0 24px 70px rgba(0, 0, 0, .6);
@@ -117,14 +104,27 @@ function onEsc(): void {
   from { clip-path: circle(20px at calc(50% + var(--dx)) calc(50% + var(--dy))); opacity: .4; }
   to { clip-path: circle(150% at 50% 50%); }
 }
-.side { right: 0; top: 0; bottom: 0; width: max(44%, 480px); border-width: 0 0 0 1px; }
+.side { right: 0; top: 0; bottom: 0; border-width: 0 0 0 1px; }
 .full { inset: 0; border: 0; }
 
+.grid { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.n1 .grid :deep(.pane) { border: 0; border-radius: 0; }
+.n2 .grid, .n3 .grid, .n4 .grid { gap: var(--s-2); padding: var(--s-2); background: var(--bg); }
+.side.n2 .grid { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.full.n2 .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.n3 .grid, .n4 .grid { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.n3 .one:last-child { grid-column: 1 / 3; }
+/* With several chats the one in use needs to stand out, and not by colour
+   alone: a thicker frame and a lighter header. */
+.chat:not(.n1) :deep(.pane.focus) { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+.chat:not(.n1) :deep(.pane.focus .ph) { background: var(--muted); }
+.chat:not(.n1) .bar { padding-left: calc(var(--s-5) + var(--s-2) + 1px); }
+
 .bar {
-  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  display: flex; align-items: center; gap: var(--s-6); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
   border-bottom: 1px solid var(--border); background: var(--bg);
 }
-.where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .seg { display: flex; }
 .seg button {
   height: 26px; padding: 0 var(--s-5); margin-left: -1px; border: 1px solid var(--border-strong);
