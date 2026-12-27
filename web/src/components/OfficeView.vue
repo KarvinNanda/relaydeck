@@ -214,7 +214,7 @@ async function closeStop(): Promise<void> {
   if (ws) stopButtons.get(ws)?.focus({ preventScroll: true })
 }
 
-// say shows one line in the top bar for a moment.
+// say shows one line over the office for a moment, away from every control.
 const notice = ref('')
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 function say(text: string): void {
@@ -425,7 +425,6 @@ onBeforeUnmount(() => {
 <template>
   <div ref="area" class="office" :class="{ off: offline }">
     <Teleport defer to="#layout-slot">
-      <div class="say"><p class="notice" role="status">{{ notice }}</p></div>
       <ul class="counts" aria-label="Agents">
         <li v-for="c in counts" :key="c.word" :class="{ zero: c.n === 0 }" :title="c.word">
           <Icon :name="c.icon" :class="c.cls" /><b>{{ c.n }}</b><span class="w">{{ c.word }}</span>
@@ -528,6 +527,7 @@ onBeforeUnmount(() => {
         @stopped="(n) => say(`Stopped ${n} ${n === 1 ? 'agent' : 'agents'} in ${stopRoom!.name}.`)"
         @close="closeStop"
       />
+      <p class="notice" role="status">{{ notice }}</p>
     </div>
     <p v-if="offline" class="offline" role="status"><Icon name="attn" />Disconnected. This is the last known state.</p>
 
@@ -617,6 +617,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .empty-room { position: absolute; width: 140px; justify-content: center; }
 
 /* texts */
+.notice {
+  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100% - 32px);
+  margin: 0; padding: var(--s-4) var(--s-6); border: 1px solid var(--border-strong); border-radius: var(--r);
+  background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); pointer-events: none;
+}
+.notice:empty { visibility: hidden; }
 .instead {
   position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s-6);
   padding: var(--gutter-mobile); text-align: center;
@@ -630,12 +636,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 }
 
 /* top bar */
-.say { position: relative; align-self: stretch; }
-.notice {
-  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 20; margin: 0; padding: var(--s-2) var(--s-5);
-  border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); white-space: nowrap; pointer-events: none;
-}
-.notice:empty { clip-path: inset(50%); }
 .counts { display: flex; gap: var(--s-6); margin: 0; padding: 0; list-style: none; }
 .counts li { display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 .counts .w { color: var(--text-muted); }
@@ -658,7 +658,10 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   .add-ws { margin: 0; }
   .add-ws > .btn { width: 52px; justify-content: center; gap: var(--s-1); padding: 0; }
   .phone-only { display: block; }
-  .notice { position: fixed; inset: 8px var(--gutter-mobile) auto; transform: none; padding: var(--s-5) var(--s-6); white-space: normal; }
+  /* the list is at the bottom of a phone */
+  .notice { top: 8px; bottom: auto; }
+  .tiny { gap: 0; padding: 0 var(--s-1); }
+  .tiny .name { padding: 0 var(--s-1); }
   .add-ws .lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* placed from the edge of the screen, not from the small button */
   .add-ws { position: static; }
