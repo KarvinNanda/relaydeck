@@ -39,6 +39,12 @@ func shortASCII(s string) string {
 	return s
 }
 
+// Leaving reports a SessionEnd after which the process exits. After /clear and
+// /resume it lives on, and without a reason nobody can tell.
+func Leaving(r Report) bool {
+	return r.Event == "SessionEnd" && r.Reason != "" && r.Reason != "clear" && r.Reason != "resume"
+}
+
 // StatusFor maps a report to an agent status. ok is false for an unknown event.
 func StatusFor(r Report) (status string, ok bool) {
 	switch r.Event {
@@ -100,6 +106,7 @@ func Handler(onEvent func(agentID string, r Report)) http.Handler {
 		r.Message = capRunes(r.Message, maxMessage)
 		r.Source = shortASCII(r.Source)
 		r.NotificationType = shortASCII(r.NotificationType)
+		r.Reason = shortASCII(r.Reason)
 		onEvent(id, r)
 		w.WriteHeader(http.StatusNoContent)
 	})

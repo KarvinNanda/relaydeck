@@ -32,6 +32,7 @@ type Report struct {
 	Source           string `json:"source"`
 	Message          string `json:"message"`
 	NotificationType string `json:"notification_type"`
+	Reason           string `json:"reason"` // of SessionEnd
 }
 
 func knownEvent(e string) bool {
@@ -102,7 +103,7 @@ func Run(event string, stdin io.Reader, getenv func(string) string, hc *http.Cli
 	if len(in.Message) > maxMessage {
 		in.Message = in.Message[:maxMessage]
 	}
-	body, err := json.Marshal(Report{Event: event, SessionID: in.SessionID, Source: in.Source, Message: in.Message, NotificationType: in.NotificationType})
+	body, err := json.Marshal(Report{Event: event, SessionID: in.SessionID, Source: in.Source, Message: in.Message, NotificationType: in.NotificationType, Reason: in.Reason})
 	if err != nil {
 		return err
 	}
@@ -135,4 +136,5 @@ type input struct {
 	Source           string `json:"source"`
 	Message          string `json:"message"`
 	NotificationType string `json:"notification_type"`
+	Reason           string `json:"reason"`
 }

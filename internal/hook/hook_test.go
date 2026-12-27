@@ -45,7 +45,7 @@ func TestRunForwardsOnlyKnownFields(t *testing.T) {
 	}))
 	defer srv.Close()
 	env := map[string]string{"RELAYDECK_URL": srv.URL, "RELAYDECK_AGENT_TOKEN": "tok"}
-	stdin := `{"session_id":"` + goodID + `","prompt":"secret","transcript_path":"/x/secret.jsonl","cwd":"/x","source":"resume"}`
+	stdin := `{"session_id":"` + goodID + `","prompt":"secret","transcript_path":"/x/secret.jsonl","cwd":"/x","source":"resume","reason":"clear"}`
 	if err := Run("SessionStart", strings.NewReader(stdin), func(k string) string { return env[k] }, srv.Client()); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestRunForwardsOnlyKnownFields(t *testing.T) {
 	if strings.Contains(got, "secret") || strings.Contains(got, "/x") {
 		t.Errorf("body leaks fields: %s", got)
 	}
-	if !strings.Contains(got, `"event":"SessionStart"`) || !strings.Contains(got, goodID) || !strings.Contains(got, `"source":"resume"`) {
+	if !strings.Contains(got, `"event":"SessionStart"`) || !strings.Contains(got, goodID) || !strings.Contains(got, `"source":"resume"`) || !strings.Contains(got, `"reason":"clear"`) {
 		t.Errorf("body = %s", got)
 	}
 	if sn.authz != "Bearer tok" {
@@ -183,6 +183,33 @@ func TestHandlerCapsFields(t *testing.T) {
 	}
 	if rec := post(h, `{"event":"Notification","source":"startup","notification_type":"idle_prompt"}`); rec.Code != 204 || got.Source != "startup" || got.NotificationType != "idle_prompt" {
 		t.Errorf("good values dropped: %+v", got)
+	}
+	if rec := post(h, `{"event":"SessionEnd","reason":"clear"}`); rec.Code != 204 || got.Reason != "clear" {
+		t.Errorf("reason dropped: %+v", got)
+	}
+	if rec := post(h, `{"event":"SessionEnd","reason":"bad\u0000"}`); rec.Code != 204 || got.Reason != "" {
+		t.Errorf("reason %q kept", got.Reason)
+	}
+}
+
+func TestLeaving(t *testing.T) {
+	// Recorded with Claude Code 2.1.358: /exit, Ctrl+C twice and Ctrl+D twice
+	// send prompt_input_exit, a signal sends other, /clear sends clear.
+	tests := []struct {
+		r    Report
+		want bool
+	}{
+		{Report{Event: "SessionEnd", Reason: "prompt_input_exit"}, true},
+		{Report{Event: "SessionEnd", Reason: "other"}, true},
+		{Report{Event: "SessionEnd", Reason: "clear"}, false},
+		{Report{Event: "SessionEnd", Reason: "resume"}, false},
+		{Report{Event: "SessionEnd"}, false}, // cannot tell
+		{Report{Event: "Stop", Reason: "other"}, false},
+	}
+	for _, tt := range tests {
+		if got := Leaving(tt.r); got != tt.want {
+			t.Errorf("Leaving(%+v) = %v", tt.r, got)
+		}
 	}
 }
 
