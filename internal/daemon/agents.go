@@ -152,6 +152,7 @@ func (d *Daemon) watch(a *agent.Agent, t delivery.Target, runtimeDir string, sta
 	<-a.Done()
 	d.reg.revoke(a.ID())
 	d.interrupted.Delete(a.ID())
+	d.leaving.Delete(a.ID())
 	// Record the exit first, so the quick-exit backoff is set before the requeue
 	// makes the message visible to delivery.
 	d.life.exited(t, a.ID(), startedAt)
@@ -280,8 +281,17 @@ func (x agentsAdapter) Running(ws, folder string) bool {
 	return x.d.running(delivery.Target{WS: ws, Folder: folder}) != nil
 }
 
+// Status reads starting for an agent whose process is about to exit, so no
+// nudge is typed into it.
 func (x agentsAdapter) Status(ws, folder string) agent.Status {
-	return x.d.statusOf(delivery.Target{WS: ws, Folder: folder})
+	a := x.d.running(delivery.Target{WS: ws, Folder: folder})
+	if a == nil {
+		return agent.StatusStopped
+	}
+	if _, leaving := x.d.leaving.Load(a.ID()); leaving {
+		return agent.StatusStarting
+	}
+	return a.Status()
 }
 
 func (x agentsAdapter) Screen(ws, folder string) screen.State {

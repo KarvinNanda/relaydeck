@@ -25,6 +25,15 @@ func (d *Daemon) onHook(agentID string, r hook.Report) {
 			return
 		}
 	}
+	if hook.Leaving(r) {
+		// The process is gone in about half a second and then reads stopped.
+		// Until then the last status stays, so the UI does not show an agent
+		// that starts. Delivery must not type into it (agentsAdapter.Status).
+		d.leaving.Store(agentID, true)
+		d.interrupted.Delete(agentID)
+		return
+	}
+	d.leaving.Delete(agentID)
 	if r.Event == "Stop" || r.Event == "UserPromptSubmit" {
 		// The turn that read the messages ended, or the agent moved on to a
 		// new turn: the messages it read are final.

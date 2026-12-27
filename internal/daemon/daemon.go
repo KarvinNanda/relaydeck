@@ -181,6 +181,8 @@ type Daemon struct {
 	// interrupted holds the ids of agents whose last hook was Interrupt
 	// (checkResumed).
 	interrupted sync.Map
+	// leaving holds the ids of agents whose process is about to exit.
+	leaving sync.Map
 
 	acctMu sync.Mutex
 	acct   Account
