@@ -22,6 +22,7 @@ import AddWorkspaceForm from './AddWorkspaceForm.vue'
 import Icon, { type IconName } from './Icon.vue'
 import OfficeChat from './OfficeChat.vue'
 import { statusInfo } from './StatusBadge.vue'
+import WorkspaceShape from './WorkspaceShape.vue'
 
 const PHONE = 768 // under this width the chat is always full
 const SIDE_MIN = 480 // for the chat and for the office next to it
@@ -279,8 +280,12 @@ function place(): void {
       const w = (cell ?? world.deskOf(q)).w
       const h = cell ? cell.y - cell.top : 80 * p.scale
       const x = cell ? cell.x : q.x
+      // In the own room the sign says whose person it is.
+      const mark = el.firstElementChild as HTMLElement
+      const away = q.place === 'lounge'
+      if (mark.hidden === away) mark.hidden = !away
       const css =
-        `z-index:${walks ? 0 : 1};width:${Math.round(w - 4)}px;height:${Math.round(h + p.band)}px;` +
+        `--band:${p.band}px;--mark:${Math.round(Math.max(13, Math.min(20, 16 * p.scale)))}px;z-index:${walks ? 0 : 1};width:${Math.round(w - 4)}px;height:${Math.round(h + p.band)}px;` +
         `padding-top:${Math.round(h + 5)}px;transform:translate(${Math.round(x - w / 2 + 2)}px,${Math.round(q.y - h)}px)`
       if (el.dataset.at !== css) {
         el.dataset.at = css
@@ -403,10 +408,10 @@ onBeforeUnmount(() => {
         <section v-for="(r, i) in rooms" :key="r.name" :aria-label="`Workspace ${r.name}`">
           <div class="sign" :class="{ narrow: plan.rooms[i].w < 230 }" :style="signStyle(i)">
             <h2>
+              <WorkspaceShape :theme="r.theme" />
               <button
                 class="name"
                 type="button"
-                :style="{ color: r.theme.color }"
                 :aria-current="r.name === active ? 'true' : undefined"
                 :title="`${r.name}: show its messages in the drawer`"
                 @click="store.ui.workspace = r.name"
@@ -431,10 +436,11 @@ onBeforeUnmount(() => {
             class="person"
             :class="[shown(f), { sel: f.key === chatKey }]"
             type="button"
-            :title="`${f.name}: ${info(shown(f)).word}`"
-            :aria-label="`${f.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. Open chat`"
+            :title="`${r.name} / ${f.name}: ${info(shown(f)).word}`"
+            :aria-label="`${f.name} in ${r.name}, ${info(shown(f)).word}${f.pending > 0 ? `, ${f.pending} waiting` : ''}. Open chat`"
             @click="openChat(r.name, f)"
           >
+            <span class="mark" hidden><WorkspaceShape :theme="r.theme" /></span>
             <span class="label">
               <Icon :name="info(shown(f)).icon" :class="info(shown(f)).cls" />
               <span class="lines"><span v-for="(l, k) in lines(i, f)" :key="k">{{ l }}</span></span>
@@ -463,6 +469,7 @@ onBeforeUnmount(() => {
       :key="chatKey"
       :ws="chat.ws"
       :folder="chat.folder"
+      :theme="themeOf(looks.room(chat.ws))"
       :size="chatSize"
       :phone="phone"
       :side-fits="sideFits"
@@ -485,7 +492,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 
 /* room signs */
 .sign { position: absolute; display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-2) 0 var(--s-2); }
-.sign h2 { min-width: 0; display: flex; }
+.sign h2 { min-width: 0; display: flex; align-items: center; gap: var(--s-1); padding-left: var(--s-2); }
 .sign .name {
   min-width: 0; padding: 0 var(--s-3); height: 24px; line-height: 24px; border: 0; border-radius: var(--r-sm); background: none;
   font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -512,6 +519,13 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .person:hover { background: rgba(255, 255, 255, .08); }
 .person.sel { background: rgba(96, 165, 250, .18); }
 .person:focus-visible { outline-offset: -2px; }
+/* in the lounge: the shape of the own workspace, above the label */
+.mark {
+  position: absolute; left: 3px; bottom: calc(var(--band) + 5px); display: grid; place-items: center;
+  width: var(--mark); height: var(--mark); border-radius: var(--r-sm); background: rgba(9, 13, 28, .82);
+}
+.mark .shape { width: 70%; height: 70%; }
+.mark[hidden] { display: none; }
 .label { display: flex; align-items: flex-start; gap: var(--s-2); padding: 0 3px; font-size: 12px; line-height: 15px; border-radius: var(--r-sm); }
 .label .i { width: 11px; height: 11px; margin-top: 2px; }
 .lines { display: grid; text-align: left; white-space: nowrap; }

@@ -177,7 +177,7 @@ const nap: Act = (p, look, m, q) => {
   p.group(() => {
     c.translate(0, -22)
     c.scale(1, 1 + sin(q * 1.5) * 0.02) // breathing
-    p.box(-13, -28, 63, 31, 9, shade(look.outfit === 'lab' ? '#8d9ac0' : look.top, 0.9))
+    p.box(-13, -28, 63, 31, 9, shade(look.top, 0.9))
     p.box(-13, -28, 63, 7, 4, '#f3eee4')
   })
   marks(p, 'z', -24, -62, m, PASTEL)

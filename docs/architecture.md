@@ -539,7 +539,8 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 - **A person stands up for a moment before it goes to sleep.** The daemon sends `starting` between `SessionEnd` and the end of the process (rule 41), about half a second.
 - **It needs room.** When the scale goes under `MIN_SCALE` (`web/src/office/layout.ts`) the Office shows a text and a button to Panels. Forty folders fit at 1024 by 768 px, not on a phone (375 by 812 px).
 - **Load:** 24% of the main thread with 40 folders at 1440 by 900 px and device scale 2, over 60 s with a status change and a message every 5 s (headless Chromium on an Apple laptop, 2026-12-26).
-- **Looks belong to the browser.** Which person a folder gets is stored in `localStorage` (`relaydeck.office.v1`), so another browser may show other people.
+- **Looks belong to the browser.** Which person a folder gets and which colour a workspace gets are stored in `localStorage` (`relaydeck.office.v1`), so another browser may show others.
+- **There are 8 workspace colours, each with its own shape.** A ninth workspace gets the first pair again.
 - Folders and workspaces can be added in the Office, but removed only in Panels.
 
 ### Build and dependencies
@@ -587,6 +588,7 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 | Office: rooms, seats and how they fit the screen | `web/src/office/layout.ts:planOffice` (pure, tested over many sizes), `seats.ts`, `stations.ts` (what is in the lounge) |
 | Office: who goes where and when | `web/src/office/world.ts:createWorld` (`sync` takes the state, `step` moves time; no DOM, no canvas) |
 | Office: drawings, people, light | `web/src/office/draw/` (`picture.ts` draws one frame, `person.ts` and `clothes.ts` people, `activities.ts` what they do, `furniture.ts`, `house.ts`, `light.ts`), `web/src/office/looks.ts` (which look a folder gets) |
+| Office: workspace colours, shapes and clothes | `THEMES` in `web/src/office/draw/furniture.ts`, `web/src/components/WorkspaceShape.vue`, `dressed` in `web/src/office/draw/look.ts`. `web/src/office/colours.test.ts` fails when two colours look alike with a protan, deutan or tritan colour blindness |
 | Office: labels, buttons, chat | `web/src/components/OfficeView.vue`, `OfficeChat.vue` (the terminal itself is `TerminalPanel.vue`, the same as in Panels) |
 | "done" for the Office | `web/src/stores/done.ts` |
 | Logging | `internal/logx/logx.go` (JSON on stderr, `request_id` on every HTTP line, `agent_id` on agent lines) |

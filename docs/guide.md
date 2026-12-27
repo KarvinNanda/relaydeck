@@ -197,6 +197,7 @@ The **A−** and **A+** buttons in the top bar make the terminal text smaller or
 
 **Office** in the top bar shows the same agents as people in an office. Each workspace is a room. **Panels** brings the terminals back, with the panels you had open.
 
+- Every workspace has a colour and a shape, for example a blue diamond. People wear the colour of their workspace, and in the lounge the shape stands next to them. The colours are chosen to stay apart with the common kinds of colour blindness, and the shape says the same without colour.
 - A person works at a desk while the agent works, waves when it needs you, and goes to the lounge when it is idle. A stopped agent sleeps. When the lounge is full, the others rest at their own desk.
 - **done** (a check mark) means the agent finished and you have not seen its terminal since. It goes away when you open the terminal, and also when you reload the page. If the terminal is on screen when the agent finishes, there is no **done**.
 - Click a person to open the terminal. **Popup**, **Side** and **Full** set its size, and the browser remembers it. With **Side**, click another person to switch.
