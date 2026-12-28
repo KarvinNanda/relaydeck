@@ -349,7 +349,7 @@ const addingWs = ref(false)
   flex: none; padding: var(--s-4) var(--s-5) 0; border-top: 1px solid var(--border);
 }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); font-size: 12px; }
-@media (max-width: 767px) { .legend { font-size: 14px; gap: var(--s-2) var(--s-6); } }
+@media (max-width: 719px) { .legend { font-size: 14px; gap: var(--s-2) var(--s-6); } }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 
 .srv-err {
@@ -360,7 +360,7 @@ const addingWs = ref(false)
 .srv-err .i { margin-top: 2px; }
 .btn:disabled { opacity: .6; cursor: default; }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   /* the stacked sidebar has a 6px side padding; the footer rule runs the
      full width like the top bar rule, and the text stays where it was */
   .side-foot { margin-inline: calc(-1 * var(--s-3)); padding-inline: calc(var(--s-5) + var(--s-3)); }

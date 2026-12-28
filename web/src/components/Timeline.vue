@@ -260,14 +260,14 @@ onBeforeUnmount(() => clearTimeout(askTimer))
 .err-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 
 /* A text the user must decide on starts next to the buttons, not under them. */
-@media (min-width: 768px) {
+@media (min-width: 720px) {
   .tr.must .state { grid-row: 1 / 3; }
   .tr.must .cell-msg { grid-column: 2 / 4; }
 }
 
 /* Phone: each message is a compact card, about 23px per line. The chevron
    is small, but its tap area covers the whole message line (44px). */
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .tl { --inset: var(--gutter-mobile); overflow: visible; }
   .tbl { display: block; }
   .tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-5); padding: var(--s-2) var(--inset); }

@@ -92,7 +92,7 @@ code { font: inherit; color: var(--text); }
 /* an empty region: one muted line, sized to its content */
 .empty { color: var(--text-muted); padding: var(--s-4) var(--s-5); }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .btn, .ib { height: var(--touch-h); }
   .ib { min-width: var(--touch-h); }
   .btn-sq { width: var(--touch-h); height: var(--touch-h); }
