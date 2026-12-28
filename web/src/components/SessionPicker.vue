@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
 .pop-err .i { margin-top: 2px; }
 .empty { margin: 0; }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .pop { width: 100%; }
   /* the folder name keeps the first row; New session gets a full row */
   .pop-h { flex-wrap: wrap; padding: var(--s-2) var(--s-3) var(--s-4) var(--s-5); }

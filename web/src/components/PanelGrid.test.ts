@@ -173,10 +173,26 @@ describe('PanelGrid', () => {
     expect(grid().style.getPropertyValue('--areas')).toBe(templateAreas[2])
   })
 
+  it('scrolls to a panel picked outside the grid, but not on a click in the panel', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    open('api', 'web', 'docs')
+    await mountGrid()
+    scroll.mockClear()
+    panelStore.openPanel('game-lounge', 'api') // what the sidebar does
+    await nextTick()
+    expect(scroll.mock.contexts).toEqual([w!.find('.cell[data-area="a"]').element])
+    // moving the text under the pointer would break a text selection
+    await w!.find('[data-folder="web"] .focus').trigger('click')
+    expect(panelStore.focused?.folder).toBe('web')
+    expect(scroll).toHaveBeenCalledTimes(1)
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+
   describe('on a phone', () => {
     beforeEach(() => {
       vi.stubGlobal('matchMedia', (q: string) => ({
-        matches: q.includes('max-width: 767px'),
+        matches: q.includes('max-width: 719px'),
         addEventListener: () => {},
         removeEventListener: () => {},
       }))

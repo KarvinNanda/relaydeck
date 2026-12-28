@@ -168,7 +168,7 @@ select {
 .btn:disabled { opacity: .6; cursor: default; }
 .srv-err { display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-sm); border: 1px solid var(--red-line); background: var(--red-tint); color: var(--red); overflow-wrap: anywhere; }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .scrim { padding: var(--gutter-mobile); align-items: start; }
   li { grid-template-columns: minmax(0, 1fr); }
   .seg { flex: 1; }

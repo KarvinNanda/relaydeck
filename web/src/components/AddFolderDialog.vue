@@ -262,7 +262,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .srv-err .i { margin-top: 2px; }
 .acts { display: flex; justify-content: flex-end; gap: var(--s-4); }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .scrim { padding: var(--gutter-mobile); align-items: start; }
   .dlg-b { padding: var(--s-6) var(--s-6) var(--s-8); }
   /* 16px keeps phone browsers from zooming into the field */

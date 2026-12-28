@@ -31,9 +31,9 @@ describe('LayoutSwitcher', () => {
     expect(slot.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Layout')
     expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual([
       '1 panel, full',
-      '2 panels, side by side',
-      '3 panels, left full height, right split',
-      '4 panels, 2 by 2',
+      '2 panels',
+      '3 panels',
+      '4 panels',
     ])
     w.unmount()
   })

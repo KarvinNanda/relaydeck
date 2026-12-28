@@ -45,7 +45,7 @@ function step(d: number): void {
 .fs .ib:hover:not([aria-disabled="true"]) { border-color: var(--text-muted); }
 .fs .ib[aria-disabled="true"] { opacity: .45; cursor: default; }
 .v { min-width: 4ch; text-align: center; color: var(--text-muted); font-size: 12px; }
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   /* visible, equal 44px buttons with the size in a fixed slot between them,
      so the control lines up with the 16px gutter like the other buttons */
   .fs { gap: var(--s-3); }

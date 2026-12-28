@@ -386,7 +386,7 @@ function togglePicker(): void {
   // Phone: under the whole header, so the status line stays visible.
   const p = pane.value.getBoundingClientRect()
   const b = sessionsBtn.value.getBoundingClientRect()
-  const phone = window.matchMedia?.('(max-width: 767px)').matches ?? false
+  const phone = window.matchMedia?.('(max-width: 719px)').matches ?? false
   const below = phone ? header.value.getBoundingClientRect().bottom : b.bottom
   popPos.value = { top: Math.round(below - p.top + 6), caret: Math.round(p.right - (b.left + b.width / 2) - 11) }
 }
@@ -991,7 +991,7 @@ onBeforeUnmount(() => {
 .waiting .chip { height: 24px; }
 .waiting .btn.act { height: 24px; padding: 0 var(--s-4); color: var(--text); position: relative; }
 /* The tap area stays 44px high on a phone without a taller box. */
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .waiting .btn.act::after { content: ""; position: absolute; inset: -10px -4px; }
 }
 
@@ -1095,7 +1095,7 @@ onBeforeUnmount(() => {
   transform: rotate(45deg);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .ph { padding-bottom: var(--s-4); }
   .pane { height: 360px; flex: 1 1 auto; }
   .pane.pane-stopped { height: auto; }

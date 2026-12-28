@@ -11,9 +11,9 @@ const emit = defineEmits<{ pick: [n: number] }>()
 // Icon paths draw the layout itself (18x14 frame, as in mockup A).
 const choices = [
   { n: 1, label: '1 panel, full', lines: '' },
-  { n: 2, label: '2 panels, side by side', lines: 'M9 1v12' },
-  { n: 3, label: '3 panels, left full height, right split', lines: 'M9 1v12M9 7h8' },
-  { n: 4, label: '4 panels, 2 by 2', lines: 'M9 1v12M1 7h16' },
+  { n: 2, label: '2 panels', lines: 'M9 1v12' },
+  { n: 3, label: '3 panels', lines: 'M9 1v12M9 7h8' },
+  { n: 4, label: '4 panels', lines: 'M9 1v12M1 7h16' },
 ]
 
 function plural(n: number): string {
@@ -64,11 +64,19 @@ const countText = computed(() =>
 .lay:hover:not(:disabled) { border-color: var(--text-muted); color: var(--text); }
 .lay[aria-pressed="true"] { border-color: var(--green); color: var(--green); background: var(--green-tint); }
 .lay:disabled { opacity: .45; cursor: default; }
-.count-only { display: none; color: var(--text-muted); margin-left: var(--s-3); }
+.count-only { display: none; color: var(--text-muted); margin-left: var(--s-3); white-space: nowrap; }
 .count-only.partial { display: inline; }
 
-/* phone: panels stack in one column, so only the count is shown */
-@media (max-width: 767px) {
+/* a small window: the top bar stays on one row (see App.vue). The group keeps
+   its name for screen readers, and the pressed button shows the layout. */
+@media (max-width: 1099px) {
+  .layouts-label { display: none; }
+}
+@media (min-width: 720px) and (max-width: 899px) {
+  .count-only.partial { display: none; }
+}
+/* under half a laptop screen: panels stack, so only the count is shown */
+@media (max-width: 719px) {
   .layouts { display: none; }
   .count-only { display: inline; }
 }

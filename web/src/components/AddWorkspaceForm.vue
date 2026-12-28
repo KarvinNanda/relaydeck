@@ -80,7 +80,7 @@ async function add(): Promise<void> {
 .acts { display: flex; justify-content: flex-end; gap: var(--s-4); margin-top: var(--s-2); }
 .btn:disabled { opacity: .6; cursor: default; }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .ws-form input { height: var(--touch-h); font-size: 16px; }
   .acts .btn { flex: 1; justify-content: center; }
 }

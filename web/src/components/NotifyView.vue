@@ -86,7 +86,7 @@ function collapse(): void {
 }
 .db > .tl { border-right: 1px solid var(--border); }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .dh { padding: var(--s-4) var(--gutter-mobile); }
   /* the three counts wrap onto a second line when they do not fit */
   .sum { gap: var(--s-2) var(--s-4); }

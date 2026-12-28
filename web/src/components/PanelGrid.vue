@@ -42,7 +42,7 @@ const chosen = ref<number | null>(null)
 // Phones stack every open panel in one column, whatever layout is picked
 // (ruling): there is nothing to hide, so the layout is "all of them".
 const phone = ref(false)
-const mq = typeof window !== 'undefined' ? (window.matchMedia?.('(max-width: 767px)') ?? null) : null
+const mq = typeof window !== 'undefined' ? (window.matchMedia?.('(max-width: 719px)') ?? null) : null
 if (mq) {
   phone.value = mq.matches
   const onChange = (e: MediaQueryListEvent) => (phone.value = e.matches)
@@ -64,6 +64,27 @@ function isFocused(p: PanelKey): boolean {
   return f !== null && same(p, f)
 }
 
+// In a small window the grid scrolls. A panel picked in the sidebar comes into
+// view. One the user clicked is in view already, and moving it would break a
+// text selection that starts with that click.
+const grid = ref<HTMLElement | null>(null)
+let clicked: PanelKey | null = null
+function onPanelFocus(p: PanelKey): void {
+  clicked = p
+  panelStore.focusPanel(p.ws, p.folder)
+}
+watch(
+  () => panelStore.focused,
+  (f) => {
+    const own = f !== null && clicked !== null && same(clicked, f)
+    clicked = null
+    if (f === null || own) return
+    const i = shown.value.findIndex((p) => same(p, f))
+    grid.value?.children[i]?.scrollIntoView?.({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
+
 function maximize(p: PanelKey): void {
   panelStore.focusPanel(p.ws, p.folder)
   chosen.value = 1
@@ -77,7 +98,7 @@ function maximize(p: PanelKey): void {
   </div>
   <template v-else>
     <LayoutSwitcher :count="count" :layout="layout" @pick="chosen = $event" />
-    <div class="grid" :class="`n${layout}`" :style="{ '--areas': templateAreas[layout] }">
+    <div ref="grid" class="grid" :class="`n${layout}`" :style="{ '--areas': templateAreas[layout] }">
       <div v-for="(p, i) in shown" :key="`${p.ws}\n${p.folder}`" class="cell" :data-area="areas[i]">
         <TerminalPanel
           :ws="p.ws"
@@ -88,7 +109,7 @@ function maximize(p: PanelKey): void {
           @maximize="maximize(p)"
           @restore="chosen = null"
           @close="panelStore.closePanel(p.ws, p.folder)"
-          @focus="panelStore.focusPanel(p.ws, p.folder)"
+          @focus="onPanelFocus(p)"
         />
       </div>
     </div>
@@ -119,11 +140,24 @@ function maximize(p: PanelKey): void {
 .cell[data-area="c"] { grid-area: c; }
 .cell[data-area="d"] { grid-area: d; }
 
-/* phone: one column, every shown panel stacked in open order */
-@media (max-width: 767px) {
+/* Panels next to each other need 60 columns each (MIN_COLS in
+   TerminalPanel.vue), about 436 px at 12 px text. With less room their text
+   would be cut off, so they go below each other, and the grid scrolls when a
+   window is too low for all of them. */
+@container panels (max-width: 889px) {
+  .grid.n2, .grid.n3, .grid.n4 {
+    grid-template-areas: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
+    grid-auto-rows: minmax(240px, 1fr); overflow-y: auto;
+  }
+  .cell[data-area] { grid-area: auto; }
+}
+
+/* under half a laptop screen: one column in open order, and the page scrolls */
+@media (max-width: 719px) {
   .panels-empty { padding: var(--s-8) var(--gutter-mobile); }
   .grid.n1, .grid.n2, .grid.n3, .grid.n4 {
     height: auto; grid-template-areas: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
+    grid-auto-rows: auto; overflow-y: visible;
     padding: var(--s-5) var(--gutter-mobile); gap: var(--s-5);
   }
   .cell[data-area] { grid-area: auto; }
