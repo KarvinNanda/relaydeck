@@ -227,7 +227,7 @@ Now when `be` sends its message, `fe` reads it and acts, because you authorized 
 
 ### The Messages drawer
 
-Click **Messages** in the top bar. The drawer shows a timeline (newest first) with the columns time, from to to, message and state, and a graph of who messaged whom. Click the arrow at the start of a message to read the full body. The states:
+Click **Messages** in the top bar. The drawer shows the workspace of the panel you use: a timeline (newest first) with the columns time, from to to, message and state, and a graph of who messaged whom. Click the arrow at the start of a message to read the full body. The states:
 
 | Label in the timeline | Meaning | What you do |
 |---|---|---|

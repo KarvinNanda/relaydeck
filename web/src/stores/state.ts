@@ -22,7 +22,7 @@ export interface StoreState {
 }
 
 export interface UiState {
-  workspace: string | null // selected workspace; null means the first one
+  workspace: string | null // follows the panel with focus (App.vue); null means the first one
   messagesOpen: boolean // the Messages drawer
 }
 
