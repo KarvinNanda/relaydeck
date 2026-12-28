@@ -2,34 +2,19 @@
 // The app frame from mockup A: top bar, sidebar, terminal panels and the
 // Messages drawer. Each region renders one component that Tasks 16, 17 and
 // 18 own, so this file does not change when they fill them in.
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { store } from './stores/state'
-import { startDone } from './stores/done'
 import { panelStore } from './stores/panels'
-import { prefs, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, type View } from './stores/prefs'
+import { prefs, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN } from './stores/prefs'
 import Icon from './components/Icon.vue'
 import NoToken from './components/NoToken.vue'
 import Sidebar from './components/Sidebar.vue'
 import PanelGrid from './components/PanelGrid.vue'
 import NotifyView from './components/NotifyView.vue'
 import FontSize from './components/FontSize.vue'
-import OfficeFailed from './components/OfficeFailed.vue'
 import { startTabStatus, tabSourceOf } from './tabstatus'
 
-// Loaded on first use, so the Panels view does not download it.
-const OfficeView = defineAsyncComponent({
-  loader: () => import('./components/OfficeView.vue'),
-  errorComponent: OfficeFailed,
-})
-
 const host = window.location.host
-
-// Only the chosen view is mounted. The agents do not notice a switch.
-const views: { id: View; label: string }[] = [
-  { id: 'panels', label: 'Panels' },
-  { id: 'office', label: 'Office' },
-]
-const office = computed(() => prefs.view === 'office')
 
 const workspace = computed(() => store.activeWorkspace())
 
@@ -80,7 +65,7 @@ watch(
 // ---- sidebar width ----
 // The user sets the width with the separator (drag, arrow keys, Home/End,
 // double click resets) or hides the sidebar. Both are kept per browser.
-const gridCols = computed(() => `${prefs.sideHidden || office.value ? 0 : prefs.sideWidth}px minmax(0, 1fr)`)
+const gridCols = computed(() => `${prefs.sideHidden ? 0 : prefs.sideWidth}px minmax(0, 1fr)`)
 const KEY_STEP = 16
 
 function toggleSide(): void {
@@ -129,27 +114,23 @@ function blockFileDrop(ev: DragEvent): void {
 // The tab title and icon show agent progress while the user is in another
 // tab (see tabstatus.ts).
 let stopTabStatus: (() => void) | undefined
-let stopDone: (() => void) | undefined
 onMounted(() => {
   window.addEventListener('dragover', blockFileDrop)
   window.addEventListener('drop', blockFileDrop)
   stopTabStatus = startTabStatus(tabSourceOf(store))
-  stopDone = startDone(store)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('dragover', blockFileDrop)
   window.removeEventListener('drop', blockFileDrop)
   stopTabStatus?.()
-  stopDone?.()
 })
 </script>
 
 <template>
   <NoToken v-if="store.state.unauthorized" />
-  <div v-else class="app" :class="{ 'side-hidden': prefs.sideHidden, office }" :style="{ gridTemplateColumns: gridCols }">
+  <div v-else class="app" :class="{ 'side-hidden': prefs.sideHidden }" :style="{ gridTemplateColumns: gridCols }">
     <header class="top">
       <button
-        v-if="!office"
         class="ib side-toggle"
         type="button"
         :aria-expanded="prefs.sideHidden ? 'false' : 'true'"
@@ -160,12 +141,8 @@ onBeforeUnmount(() => {
       >
         <Icon name="sidebar" />
       </button>
-      <div class="brand"><Icon name="term" /><span>relaydeck</span></div>
-      <div class="views" role="group" aria-label="View">
-        <button v-for="v in views" :key="v.id" type="button" :aria-pressed="prefs.view === v.id" @click="prefs.view = v.id">{{ v.label }}</button>
-      </div>
-      <!-- In the Office it only says whose messages the drawer shows. -->
-      <div v-if="!office || store.ui.messagesOpen" class="crumb">
+      <div class="brand"><Icon name="term" />relaydeck</div>
+      <div class="crumb">
         <Icon name="layers" />workspace
         <b v-if="workspace">{{ workspace.name }}</b>
         <span v-else>none yet</span>
@@ -181,7 +158,7 @@ onBeforeUnmount(() => {
         aria-controls="messages"
         @click="toggleMessages"
       >
-        <Icon name="msg" /><span class="lab">Messages</span>
+        <Icon name="msg" />Messages
         <span v-if="awaiting > 0" class="count" aria-hidden="true">{{ awaiting }}</span>
         <span v-if="awaiting > 0" class="sr-only">, {{ awaiting }} awaiting approval</span>
       </button>
@@ -192,11 +169,11 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <nav v-if="!office" id="sidebar" class="side" aria-label="Workspaces">
+    <nav id="sidebar" class="side" aria-label="Workspaces">
       <Sidebar />
     </nav>
     <div
-      v-if="!prefs.sideHidden && !office"
+      v-if="!prefs.sideHidden"
       class="side-sep"
       role="separator"
       aria-orientation="vertical"
@@ -216,9 +193,8 @@ onBeforeUnmount(() => {
     ></div>
 
     <main class="main">
-      <section class="panels" :aria-label="office ? 'Office' : 'Terminals'">
-        <OfficeView v-if="office" />
-        <PanelGrid v-else />
+      <section class="panels" aria-label="Terminals">
+        <PanelGrid />
       </section>
       <section v-show="store.ui.messagesOpen" id="messages" class="drawer" aria-label="Messages">
         <NotifyView />
@@ -247,21 +223,6 @@ onBeforeUnmount(() => {
 }
 .brand { display: flex; align-items: center; gap: var(--s-4); font-weight: 700; }
 .brand .i { width: 16px; height: 16px; color: var(--green); }
-.views { display: flex; flex: none; }
-.views button {
-  height: 28px; padding: 0 var(--s-5); margin-left: -1px; border: 1px solid var(--border-strong);
-  background: none; color: var(--text-muted); cursor: pointer;
-}
-.views button:first-child { border-radius: var(--r) 0 0 var(--r); }
-.views button:last-child { border-radius: 0 var(--r) var(--r) 0; }
-.views button:hover { color: var(--text); }
-.views button[aria-pressed="true"] { background: var(--muted); color: var(--text); font-weight: 600; }
-.views button:focus-visible { position: relative; z-index: 1; }
-.app.office .top { padding-left: var(--s-5); }
-/* the counts of the Office need the room; the marked room says the same */
-@media (max-width: 1500px) {
-  .app.office .host, .app.office .crumb { display: none; }
-}
 .crumb { display: flex; align-items: center; gap: var(--s-3); color: var(--text-muted); min-width: 0; }
 .crumb b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spacer { flex: 1; }
@@ -343,24 +304,6 @@ onBeforeUnmount(() => {
   /* the text size control sits at the right of the first top bar row */
   .fs { margin-left: auto; }
   .main { display: flex; flex-direction: column; }
-  /* next to the connection; the address gives way (it is in the tooltip) */
-  .views { order: 1; }
-  .views button { height: var(--touch-h); }
-  .conn .host { display: none; }
   .drawer { height: auto; border-bottom: 1px solid var(--border); }
-  /* the Office always fits the screen, so nothing scrolls but the drawer */
-  .app.office { height: 100dvh; min-height: 0; }
-  .app.office .top { padding: var(--s-3) var(--gutter-mobile); gap: var(--s-3) var(--s-4); }
-  /* two rows: the view and the connection, then the counts and buttons. The
-     text size stays in the Panels view. */
-  .app.office .fs, .app.office .crumb { display: none; }
-  .app.office .layout-slot { order: 2; width: auto; flex: 1; }
-  .app.office .msg-toggle { order: 3; width: var(--touch-h); justify-content: center; padding: 0; position: relative; }
-  .app.office .msg-toggle .lab, .app.office .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .app.office .msg-toggle .count { position: absolute; top: -6px; right: -6px; }
-  .app.office .main, .app.office .panels { flex: 1; min-height: 0; }
-  /* over the office, not next to it: a phone has no room for both */
-  .app.office .main { position: relative; }
-  .app.office .drawer { position: absolute; inset: auto 0 0; z-index: 6; height: 60%; overflow-y: auto; box-shadow: 0 -12px 32px rgba(0, 0, 0, .5); }
 }
 </style>
