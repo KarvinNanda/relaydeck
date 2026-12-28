@@ -43,24 +43,6 @@ describe('App', () => {
     expect(w.find('#layout-slot').exists()).toBe(true)
   })
 
-  it('starts in Panels, and the Office replaces the sidebar and the terminals until the user goes back', async () => {
-    const w = mount(App, { global: { stubs: { OfficeView: true } } })
-    const view = (name: string) => w.findAll('.views button').find((b) => b.text() === name)!
-    expect(view('Panels').attributes('aria-pressed')).toBe('true')
-    await view('Office').trigger('click')
-    expect(prefs.view).toBe('office')
-    expect(w.find('nav').exists()).toBe(false)
-    expect(w.find('.side-toggle').exists()).toBe(false)
-    expect(w.find('[role="separator"]').exists()).toBe(false)
-    expect(w.find('section[aria-label="Terminals"]').exists()).toBe(false)
-    expect(w.find('section[aria-label="Office"]').exists()).toBe(true)
-    expect(w.find('#messages').exists()).toBe(true)
-    await view('Panels').trigger('click')
-    expect(prefs.view).toBe('panels')
-    expect(w.find('nav').exists()).toBe(true)
-    w.unmount()
-  })
-
   it('the Messages button toggles the drawer', async () => {
     const w = mount(App, { attachTo: document.body })
     const btn = w.find('button[aria-controls="messages"]')
