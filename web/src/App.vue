@@ -16,6 +16,16 @@ import { startTabStatus, tabSourceOf } from './tabstatus'
 
 const host = window.location.host
 
+// The active workspace is the one of the panel with focus, whatever gave it
+// the focus: the sidebar, a click in the panel, or another panel that closed.
+// Without a panel the last one stays (#189).
+watch(
+  () => panelStore.focused?.ws,
+  (ws) => {
+    if (ws !== undefined) store.ui.workspace = ws
+  },
+  { immediate: true },
+)
 const workspace = computed(() => store.activeWorkspace())
 
 // Messages held at the hop limit in this workspace: they wait for the user.

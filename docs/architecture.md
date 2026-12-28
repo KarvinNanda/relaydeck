@@ -569,6 +569,7 @@ Things a maintainer or user must know. Items marked "deferred" are small finding
 | Event stream and state snapshot shape | `internal/daemon/events.go`, `internal/daemon/state.go`, `web/src/stores/state.ts`, `web/src/types.ts` |
 | Tab title and favicon (needs you, done, busy) | `web/src/tabstatus.ts` (counts, title, icon, `startTabStatus`), `web/public/favicon.svg`, `web/index.html` (icon link), the call in `web/src/App.vue`; `.svg` type in `internal/server/server.go:staticFiles` |
 | Panel count and layouts | `web/src/stores/panels.ts`, `web/src/components/PanelGrid.vue`, `web/src/components/LayoutSwitcher.vue` |
+| Which workspace is active (Messages drawer, top bar) | `web/src/App.vue` (follows `panelStore.focused`), `web/src/stores/state.ts:activeWorkspace` |
 | Messages drawer, timeline, notify graph | `web/src/components/NotifyView.vue`, `Timeline.vue`, `NotifyGraph.vue`, `web/src/stores/messages.ts` |
 | Logging | `internal/logx/logx.go` (JSON on stderr, `request_id` on every HTTP line, `agent_id` on agent lines) |
 | The embedded UI | build in `web/` (`npm run build` writes `internal/webui/dist`), embed in `internal/webui/embed.go` |
