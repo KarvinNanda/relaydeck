@@ -189,7 +189,7 @@ The first time Claude Code runs in a new folder, it asks "Yes, I trust this fold
 
 ### Layouts and the panel limit
 
-Open up to 4 panels. The **Layout** buttons in the top bar (icons for 1, 2, 3 or 4 panels) choose how many panels you see at once. A layout button is disabled when fewer panels are open. The maximize button on a panel header shows one panel full size, and the restore button brings the grid back. If you try to open a fifth panel, the sidebar says "At most 4 panels can be open. Close one first."
+Open up to 4 panels. The **Layout** buttons in the top bar (icons for 1, 2, 3 or 4 panels) choose how many panels you see at once. A layout button is disabled when fewer panels are open. When the window is too narrow for two terminals of 60 columns next to each other, the panels go below each other. The maximize button on a panel header shows one panel full size, and the restore button brings the grid back. If you try to open a fifth panel, the sidebar says "At most 4 panels can be open. Close one first."
 
 The **A−** and **A+** buttons in the top bar make the terminal text smaller or bigger (10 to 16 px, default 12) in every panel. A smaller size shows more rows and columns. The browser remembers the size.
 

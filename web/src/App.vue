@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
 }
 .brand { display: flex; align-items: center; gap: var(--s-4); font-weight: 700; }
 .brand .i { width: 16px; height: 16px; color: var(--green); }
-.crumb { display: flex; align-items: center; gap: var(--s-3); color: var(--text-muted); min-width: 0; }
+.crumb { display: flex; align-items: center; gap: var(--s-3); color: var(--text-muted); min-width: 0; overflow: hidden; white-space: nowrap; }
 .crumb b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spacer { flex: 1; }
 .layout-slot { display: flex; align-items: center; gap: var(--s-2); }
@@ -267,7 +267,8 @@ onBeforeUnmount(() => {
 
 /* main: panels above, Messages drawer below */
 .main { grid-column: 2; grid-row: 2; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
-.panels { min-height: 0; min-width: 0; }
+/* a container, so the grid can follow its own width (PanelGrid.vue) */
+.panels { min-height: 0; min-width: 0; container: panels / inline-size; }
 .drawer {
   border-top: 1px solid var(--border-strong);
   background: var(--surface);
@@ -276,8 +277,18 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-/* phone: one column, top bar wraps, regions stack */
-@media (max-width: 767px) {
+/* a small window, down to half a laptop screen (720 px): the top bar stays on
+   one row. First the address gives way (it is in the tooltip), then the name
+   of the workspace (the sidebar marks the open folder). */
+@media (max-width: 1099px) {
+  .conn .host { display: none; }
+}
+@media (min-width: 720px) and (max-width: 899px) {
+  .crumb { display: none; }
+}
+
+/* under half a laptop screen: one column, top bar wraps, regions stack */
+@media (max-width: 719px) {
   .app { height: auto; min-height: 100vh; display: flex; flex-direction: column; }
   .top { flex-wrap: wrap; padding: var(--s-4) var(--gutter-mobile); gap: var(--s-4) var(--s-6); }
   .top .spacer { display: none; }

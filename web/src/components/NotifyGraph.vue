@@ -300,7 +300,7 @@ const marker = (e: Edge) => (e.lit || e.latest ? 'green' : e.style === 'solid' ?
 .gl .edge { stroke: var(--text-muted); }
 .gl .edge.latest { stroke: var(--green); }
 
-@media (max-width: 767px) {
+@media (max-width: 719px) {
   .gr { padding: var(--s-4) var(--gutter-mobile) var(--s-8); }
 }
 </style>
