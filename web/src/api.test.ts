@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, openSocket, setToken, uploadAttachment } from './api'
+import { api, ApiError, DRAFT_ERROR, openSocket, setToken, uploadAttachment } from './api'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -168,4 +170,9 @@ describe('uploadAttachment', () => {
     expect(err.status).toBe(413)
     expect(err.message).toBe('file is larger than 32 MiB')
   })
+})
+
+it('DRAFT_ERROR is the text of the daemon', () => {
+  const go = readFileSync(join(dirname(expect.getState().testPath ?? ''), '../../internal/daemon/daemon.go'), 'utf8')
+  expect(go).toContain(`errors.New("${DRAFT_ERROR}")`)
 })

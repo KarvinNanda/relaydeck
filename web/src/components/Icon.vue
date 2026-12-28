@@ -7,7 +7,7 @@ import { computed } from 'vue'
 type Shape =
   | { tag: 'path'; d: string }
   | { tag: 'circle'; cx: number; cy: number; r: number; fill?: boolean }
-  | { tag: 'rect'; x: number; y: number; width: number; height: number; rx: number; fill?: boolean }
+  | { tag: 'rect'; x: number; y: number; width: number; height: number; rx: number }
 
 const icons = {
   term: [
@@ -39,7 +39,6 @@ const icons = {
     { tag: 'path', d: 'M12 7v5l4 2' },
   ],
   square: [{ tag: 'rect', x: 5, y: 5, width: 14, height: 14, rx: 2 }],
-  stopsq: [{ tag: 'rect', x: 5, y: 5, width: 14, height: 14, rx: 2, fill: true }],
   max: [
     { tag: 'path', d: 'M15 3h6v6' },
     { tag: 'path', d: 'M9 21H3v-6' },
@@ -138,7 +137,7 @@ const shapes = computed<Shape[]>(() => icons[props.name])
     <template v-for="(s, n) in shapes" :key="n">
       <path v-if="s.tag === 'path'" :d="s.d" />
       <circle v-else-if="s.tag === 'circle'" :cx="s.cx" :cy="s.cy" :r="s.r" :class="{ fill: s.fill }" />
-      <rect v-else :x="s.x" :y="s.y" :width="s.width" :height="s.height" :rx="s.rx" :class="{ fill: s.fill }" />
+      <rect v-else :x="s.x" :y="s.y" :width="s.width" :height="s.height" :rx="s.rx" />
     </template>
   </svg>
 </template>

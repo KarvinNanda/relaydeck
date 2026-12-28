@@ -12,34 +12,6 @@ relaydeck runs on macOS, Linux and Windows. Clone it, build it once, and run `re
 
 Status: the daemon, agent messaging and the web UI are built. Verified end to end on macOS: agents messaging each other, auto-start, nudge and resume with Claude Code 2.1.327; image drop and copy and paste keys with 2.1.328. Linux and Windows builds and tests run in CI on every change. The manual Windows checklist ([#34](https://github.com/KarvinNanda/relaydeck/issues/34)) was run on a real Windows machine with native Claude Code and closed on 2026-11-22.
 
-## Two views: Panels and Office
-
-The buttons in the top bar switch between two views of the same agents. The browser remembers your choice.
-
-- **Panels** (default): up to 4 terminals side by side.
-- **Office**: every workspace is a room and every folder is a person. What the person does is what the agent does.
-
-![The Office view: three rooms with people at their desks, and a lounge below them](.github/images/office.webp)
-
-| In the Office | The agent |
-|---|---|
-| Types at a desk | is working |
-| Waves next to an amber screen | needs you: a permission question or the trust dialog |
-| Cheers, then a check mark on the name | finished, and you have not looked at its terminal yet |
-| Plays, eats or talks in the lounge | is idle |
-| Sleeps | is stopped |
-| A light travels between two people | one agent sent the other a message, also from room to room |
-
-Every workspace has a colour and a shape. People wear the colour, and in the lounge the shape stands next to them. The colours are chosen to stay apart with the common kinds of colour blindness, and the shape says the same without colour.
-
-Click a person to open the real terminal of that agent, as a popup, at the side or full size. At the side, up to four fit next to the office on a wide window. A stopped agent offers Resume or New session.
-
-![Three terminals open next to the office](.github/images/office-chats.webp)
-
-**Stop agents** on a room lists the agents that run there, so you can stop some or all of them at once. An agent with text you have not sent is kept until you confirm. You can add workspaces and folders in the Office too.
-
-The Office is drawn in 2D on a canvas, with no extra library. It is downloaded only when you open it, and it stops drawing when you cannot see it.
-
 ## Requirements
 
 - Claude Code, installed and logged in on this machine (`claude` starts in a terminal). relaydeck starts your own `claude` binary. It never implements login and never reads, stores or forwards credentials or tokens. No API key is bundled.

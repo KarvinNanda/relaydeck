@@ -25,7 +25,6 @@
   --red: #F87171; /* stopped, disconnected, danger */
   --starting: #CBD5E1; /* starting, connecting */
   --coral: #FB923C; /* "Working" line in a terminal */
-  --teal: #2DD4BF; /* done: finished work the user has not looked at */
   --violet: #C4B5FD; /* permission mode footer */
 
   /* tints for chips, badges and pressed buttons */
