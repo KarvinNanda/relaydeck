@@ -46,12 +46,7 @@ function isFocused(ws: string, f: FolderState): boolean {
 
 function open(ws: string, f: FolderState): void {
   const r = panelStore.openPanel(ws, f.name)
-  if (!r.ok) {
-    alert.value = r.reason
-    return
-  }
-  alert.value = ''
-  store.ui.workspace = ws
+  alert.value = r.ok ? '' : r.reason
 }
 
 // Remove a folder or a workspace (#116): one question at a time, right

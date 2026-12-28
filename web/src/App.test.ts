@@ -241,7 +241,7 @@ describe('App', () => {
     })
   })
 
-  describe('Messages drawer opens for approvals', () => {
+  describe('Messages drawer', () => {
     function folder(name: string, awaiting: number) {
       return { name, path: `/x/${name}`, permission_mode: 'auto', status: 'idle' as const, on_default_login: false, pending: 0, awaiting_approval: awaiting }
     }
@@ -256,6 +256,30 @@ describe('App', () => {
         ],
       }
     }
+
+    it('follows the panel with focus, and keeps its workspace when the last panel closes (#189)', async () => {
+      store.state.data = data(0, 2)
+      store.ui.messagesOpen = false
+      const w = mount(App, { attachTo: document.body }) // the layout buttons teleport into the top bar
+      const shown = () => w.find('.crumb b').text()
+      panelStore.openPanel('one', 'x')
+      panelStore.openPanel('two', 'y')
+      await nextTick()
+      expect(shown()).toBe('two')
+      panelStore.focusPanel('one', 'x') // a click in the panel
+      await nextTick()
+      expect(shown()).toBe('one')
+      panelStore.closePanel('one', 'x') // the focus moves to the other panel
+      await nextTick()
+      expect(shown()).toBe('two')
+      panelStore.closePanel('two', 'y')
+      await nextTick()
+      expect(shown()).toBe('two')
+      // "two" had its approvals before, so none of this is news
+      expect(store.ui.messagesOpen).toBe(false)
+      w.unmount()
+      store.ui.workspace = null
+    })
 
     it('opens when the active workspace gets a message that awaits approval', async () => {
       store.state.data = data(0, 0)

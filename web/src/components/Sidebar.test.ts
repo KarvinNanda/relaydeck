@@ -179,11 +179,10 @@ describe('Sidebar', () => {
     expect(row(w, 'be').find('.chip').exists()).toBe(false)
   })
 
-  it('clicking a folder opens its panel, selects it and makes its workspace active', async () => {
+  it('clicking a folder opens its panel and selects it', async () => {
     const w = mount(Sidebar)
     await row(w, 'tf').find('button.node-btn').trigger('click')
     expect(panelStore.panels).toEqual([{ ws: 'infra-tools', folder: 'tf' }])
-    expect(store.ui.workspace).toBe('infra-tools')
     expect(row(w, 'tf').find('button.node-btn').attributes('aria-current')).toBe('true')
     expect(row(w, 'be').find('button.node-btn').attributes('aria-current')).toBeUndefined()
   })
