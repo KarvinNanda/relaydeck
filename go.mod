@@ -6,9 +6,9 @@ go 1.27
 ignore ./web/node_modules
 
 require (
-	charm.land/cvt v1.0.1
+	charm.land/cvt v1.1.0
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4
+	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	github.com/coder/websocket v1.8.17
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/ncruces/zenity v0.10.15
